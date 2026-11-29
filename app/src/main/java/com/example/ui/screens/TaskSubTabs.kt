@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.NotificationsActive
@@ -37,6 +38,7 @@ import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Sort
+import androidx.compose.material.icons.filled.TableView
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -321,6 +323,8 @@ fun TodoRemindersSubTab(
     onCompleteTask: (MaintenanceTaskEntity) -> Unit,
     onEditTask: (MaintenanceTaskEntity) -> Unit,
     onRejectTask: (MaintenanceTaskEntity) -> Unit,
+    onImportExcel: () -> Unit = {},
+    onExportTodos: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val now = System.currentTimeMillis()
@@ -629,6 +633,34 @@ fun TodoRemindersSubTab(
                                 )
                             }
                         }
+                    }
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    OutlinedButton(
+                        onClick = onImportExcel,
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .testTag("todo_import_excel_button")
+                    ) {
+                        Icon(Icons.Filled.TableView, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Import Excel", maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = onExportTodos,
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .testTag("todo_export_button")
+                    ) {
+                        Icon(Icons.Filled.FileDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Export", maxLines = 1)
                     }
                 }
             }
@@ -1099,6 +1131,7 @@ fun TaskHistorySubTab(
     onUpdateFilter: ((HistoryFilterState) -> HistoryFilterState) -> Unit,
     onSetPageSize: (Int) -> Unit,
     onDeleteLog: (Long) -> Unit,
+    onExportHistory: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val machinesById = remember(state.machines) { state.machines.associateBy { it.id } }
@@ -1426,6 +1459,18 @@ fun TaskHistorySubTab(
                             }
                         }
                     }
+                }
+
+                OutlinedButton(
+                    onClick = onExportHistory,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .testTag("history_export_button")
+                ) {
+                    Icon(Icons.Filled.FileDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Export History (Excel / PDF)")
                 }
             }
         }

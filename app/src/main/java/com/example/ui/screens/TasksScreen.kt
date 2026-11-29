@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FolderSpecial
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.NotificationsActive
@@ -73,6 +74,7 @@ import com.example.data.MachineEntity
 import com.example.data.MaintenanceTaskEntity
 import com.example.data.ReminderPriority
 import com.example.data.TodoReminderEntity
+import com.example.engine.ExportFilterParams
 import com.example.engine.Formatters
 import com.example.ui.HistoryFilterState
 import com.example.ui.MachinaUiState
@@ -104,6 +106,7 @@ fun TasksScreen(
     onRejectTask: (MaintenanceTaskEntity) -> Unit,
     onManageGroups: () -> Unit,
     onImportExcel: () -> Unit,
+    onExportReport: (ExportFilterParams) -> Unit,
     onUpdateTodoFilter: ((TodoFilterState) -> TodoFilterState) -> Unit,
     onSetListPageSize: (Int) -> Unit,
     onToggleTodoComplete: (TodoReminderEntity) -> Unit,
@@ -152,6 +155,18 @@ fun TasksScreen(
                 onCompleteTask = onCompleteTask,
                 onEditTask = onEditTask,
                 onRejectTask = onRejectTask,
+                onImportExcel = onImportExcel,
+                onExportTodos = {
+                    onExportReport(
+                        ExportFilterParams(
+                            includeTasks = false,
+                            includeTodos = true,
+                            includeLogs = false,
+                            customGroupId = state.todoFilter.groupId,
+                            personInCharge = state.todoFilter.picFilter
+                        )
+                    )
+                },
                 modifier = Modifier.weight(1f)
             )
             2 -> TaskHistorySubTab(
@@ -159,6 +174,18 @@ fun TasksScreen(
                 onUpdateFilter = onUpdateHistoryFilter,
                 onSetPageSize = onSetListPageSize,
                 onDeleteLog = onDeleteLog,
+                onExportHistory = {
+                    onExportReport(
+                        ExportFilterParams(
+                            includeTasks = false,
+                            includeLogs = true,
+                            customGroupId = state.historyFilter.groupId,
+                            personInCharge = state.historyFilter.picFilter,
+                            cadence = state.historyFilter.cadence,
+                            outcome = state.historyFilter.outcome
+                        )
+                    )
+                },
                 modifier = Modifier.weight(1f)
             )
             else -> ActiveTasksSubTab(
@@ -171,6 +198,18 @@ fun TasksScreen(
                 onRejectTask = onRejectTask,
                 onManageGroups = onManageGroups,
                 onImportExcel = onImportExcel,
+                onExportTasks = {
+                    onExportReport(
+                        ExportFilterParams(
+                            includeTasks = true,
+                            includeTodos = false,
+                            includeLogs = false,
+                            customGroupId = state.tasksFilter.groupId,
+                            personInCharge = state.tasksFilter.picFilter,
+                            cadence = state.tasksFilter.cadence
+                        )
+                    )
+                },
                 modifier = Modifier.weight(1f)
             )
         }
@@ -188,6 +227,7 @@ private fun ActiveTasksSubTab(
     onRejectTask: (MaintenanceTaskEntity) -> Unit,
     onManageGroups: () -> Unit,
     onImportExcel: () -> Unit,
+    onExportTasks: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val now = System.currentTimeMillis()
@@ -476,25 +516,39 @@ private fun ActiveTasksSubTab(
                 ) {
                     OutlinedButton(
                         onClick = onManageGroups,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                         modifier = Modifier
                             .weight(1f)
                             .minimumInteractiveComponentSize()
                             .testTag("manage_groups_shortcut")
                     ) {
                         Icon(Icons.Filled.FolderSpecial, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Groups", maxLines = 1)
+                        Spacer(Modifier.width(4.dp))
+                        Text("Groups", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     OutlinedButton(
                         onClick = onImportExcel,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                         modifier = Modifier
                             .weight(1f)
                             .minimumInteractiveComponentSize()
                             .testTag("tasks_import_excel_button")
                     ) {
                         Icon(Icons.Filled.TableView, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Import Excel", maxLines = 1)
+                        Spacer(Modifier.width(4.dp))
+                        Text("Import", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    OutlinedButton(
+                        onClick = onExportTasks,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .testTag("tasks_export_button")
+                    ) {
+                        Icon(Icons.Filled.FileDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Export", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }

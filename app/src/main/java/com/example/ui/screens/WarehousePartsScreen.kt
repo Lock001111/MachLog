@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Storefront
@@ -117,6 +118,7 @@ fun WarehousePartsScreen(
     onEditPart: (WarehousePartEntity) -> Unit,
     onDeletePart: (WarehousePartEntity) -> Unit,
     onImportExcel: () -> Unit,
+    onExportParts: () -> Unit = {},
     onOpenSuppliersMenu: (Long?) -> Unit
 ) {
     var searchQuery by rememberSaveable { mutableStateOf("") }
@@ -200,6 +202,16 @@ fun WarehousePartsScreen(
                         Icon(Icons.Filled.TableView, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Import Excel", maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = onExportParts,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("warehouse_export_button")
+                    ) {
+                        Icon(Icons.Filled.FileDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Export", maxLines = 1)
                     }
                     OutlinedButton(
                         onClick = onAddPart,

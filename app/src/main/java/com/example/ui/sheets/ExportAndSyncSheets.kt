@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.Preview
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.TableView
@@ -65,8 +66,6 @@ import com.example.data.Cadence
 import com.example.data.ServiceEntryType
 import com.example.data.TaskOutcome
 import com.example.engine.AppUpdateInfo
-import com.example.engine.CategoryDiffStats
-import com.example.engine.ExcelImportPreview
 import com.example.engine.ExportFilterParams
 import com.example.engine.Formatters
 import com.example.engine.PortableBackupPackage
@@ -83,25 +82,49 @@ fun ExportReportDialog(
     preferPdf: Boolean,
     onDismiss: () -> Unit,
     onUpdateParams: (ExportFilterParams) -> Unit,
+    onPreviewReport: (isPdf: Boolean, params: ExportFilterParams) -> Unit,
     onSaveToDevice: (isPdf: Boolean, params: ExportFilterParams) -> Unit,
     onShareReport: (isPdf: Boolean, params: ExportFilterParams) -> Unit
 ) {
     val context = LocalContext.current
-    var params by remember { mutableStateOf(initialParams) }
-    var isPdf by remember { mutableStateOf(preferPdf) }
+    var params by remember(initialParams) { mutableStateOf(initialParams) }
+    var isPdf by remember(preferPdf) { mutableStateOf(preferPdf) }
 
     var showMachineMenu by remember { mutableStateOf(false) }
     var showPicMenu by remember { mutableStateOf(false) }
     var showGroupMenu by remember { mutableStateOf(false) }
 
-    val matchedDataset = remember(params, state.machines, state.groups, state.tasks, state.serviceLogs) {
+    val matchedDataset = remember(
+        params,
+        state.machines,
+        state.groups,
+        state.tasks,
+        state.serviceLogs,
+        state.warehouseParts,
+        state.suppliers,
+        state.todos,
+        state.engineers
+    ) {
         ReportExportEngine.filterDataset(
             params = params,
             machines = state.machines,
             groups = state.groups,
             allTasks = state.tasks,
-            allLogs = state.serviceLogs
+            allLogs = state.serviceLogs,
+            allWarehouseParts = state.warehouseParts,
+            suppliers = state.suppliers,
+            allTodos = state.todos,
+            allEngineers = state.engineers
         )
+    }
+
+    val generatedFileName = remember(params, matchedDataset, isPdf) {
+        ReportExportEngine.generateExportFileName(params, matchedDataset, isPdf)
+    }
+
+    fun update(next: ExportFilterParams) {
+        params = next
+        onUpdateParams(next)
     }
 
     fun pickDate(current: Long?, isEnd: Boolean, onPicked: (Long) -> Unit) {
@@ -135,12 +158,12 @@ fun ExportReportDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Export Report (Excel & PDF)") },
+        title = { Text("Export Data & Reports (Excel & PDF)") },
         text = {
             Column(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier
-                    .heightIn(max = 460.dp)
+                    .heightIn(max = 480.dp)
                     .verticalScroll(rememberScrollState())
             ) {
                 Text("Format", style = MaterialTheme.typography.labelLarge)
@@ -161,25 +184,124 @@ fun ExportReportDialog(
                     )
                 }
 
-                Text("Report Content", style = MaterialTheme.typography.labelLarge)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(
-                        checked = params.includeTasks,
-                        onCheckedChange = {
-                            params = params.copy(includeTasks = it)
-                            onUpdateParams(params)
-                        }
+                Text("Quick Scope Presets", style = MaterialTheme.typography.labelLarge)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState())
+                ) {
+                    val allSelected = params.includeMachines && params.includeWarehouseParts &&
+                        params.includeTasks && params.includeTodos && params.includeEngineers && params.includeLogs
+                    FilterChip(
+                        selected = allSelected,
+                        onClick = {
+                            update(
+                                params.copy(
+                                    includeMachines = true,
+                                    includeWarehouseParts = true,
+                                    includeTasks = true,
+                                    includeTodos = true,
+                                    includeEngineers = true,
+                                    includeLogs = true
+                                )
+                            )
+                        },
+                        label = { Text("All Data") },
+                        modifier = Modifier.testTag("export_preset_all")
                     )
-                    Text("Scheduled Tasks (${matchedDataset.tasks.size})")
-                    Spacer(Modifier.width(8.dp))
-                    Checkbox(
-                        checked = params.includeLogs,
-                        onCheckedChange = {
-                            params = params.copy(includeLogs = it)
-                            onUpdateParams(params)
-                        }
+                    FilterChip(
+                        selected = params.includeMachines && !params.includeWarehouseParts && !params.includeTasks && !params.includeTodos && !params.includeEngineers && !params.includeLogs,
+                        onClick = { update(ExportFilterParams.forMachines().copy(machineId = params.machineId, customGroupId = params.customGroupId)) },
+                        label = { Text("Machines") },
+                        modifier = Modifier.testTag("export_preset_machines")
                     )
-                    Text("History (${matchedDataset.logs.size})")
+                    FilterChip(
+                        selected = !params.includeMachines && params.includeWarehouseParts && !params.includeTasks && !params.includeTodos && !params.includeEngineers && !params.includeLogs,
+                        onClick = { update(ExportFilterParams.forWarehouseParts()) },
+                        label = { Text("Spare Parts") },
+                        modifier = Modifier.testTag("export_preset_parts")
+                    )
+                    FilterChip(
+                        selected = !params.includeMachines && !params.includeWarehouseParts && params.includeTasks && params.includeTodos && !params.includeEngineers && !params.includeLogs,
+                        onClick = { update(ExportFilterParams.forTasksAndTodos().copy(machineId = params.machineId, customGroupId = params.customGroupId, personInCharge = params.personInCharge)) },
+                        label = { Text("Tasks & To-Do") },
+                        modifier = Modifier.testTag("export_preset_tasks_todos")
+                    )
+                    FilterChip(
+                        selected = !params.includeMachines && !params.includeWarehouseParts && !params.includeTasks && !params.includeTodos && params.includeEngineers && !params.includeLogs,
+                        onClick = { update(ExportFilterParams.forEngineers().copy(personInCharge = params.personInCharge)) },
+                        label = { Text("Engineers") },
+                        modifier = Modifier.testTag("export_preset_engineers")
+                    )
+                    FilterChip(
+                        selected = !params.includeMachines && !params.includeWarehouseParts && !params.includeTasks && !params.includeTodos && !params.includeEngineers && params.includeLogs,
+                        onClick = { update(params.copy(includeMachines = false, includeWarehouseParts = false, includeTasks = false, includeTodos = false, includeEngineers = false, includeLogs = true)) },
+                        label = { Text("History") },
+                        modifier = Modifier.testTag("export_preset_history")
+                    )
+                }
+
+                Text("Sections to Include", style = MaterialTheme.typography.labelLarge)
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                Checkbox(
+                                    checked = params.includeMachines,
+                                    onCheckedChange = { update(params.copy(includeMachines = it)) },
+                                    modifier = Modifier.testTag("export_check_machines")
+                                )
+                                Text("Machines (${matchedDataset.machines.size})", style = MaterialTheme.typography.bodySmall)
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                Checkbox(
+                                    checked = params.includeWarehouseParts,
+                                    onCheckedChange = { update(params.copy(includeWarehouseParts = it)) },
+                                    modifier = Modifier.testTag("export_check_parts")
+                                )
+                                Text("Spare Parts (${matchedDataset.warehouseParts.size})", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                Checkbox(
+                                    checked = params.includeTasks,
+                                    onCheckedChange = { update(params.copy(includeTasks = it)) },
+                                    modifier = Modifier.testTag("export_check_tasks")
+                                )
+                                Text("Tasks (${matchedDataset.tasks.size})", style = MaterialTheme.typography.bodySmall)
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                Checkbox(
+                                    checked = params.includeTodos,
+                                    onCheckedChange = { update(params.copy(includeTodos = it)) },
+                                    modifier = Modifier.testTag("export_check_todos")
+                                )
+                                Text("To-Do (${matchedDataset.todos.size})", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                Checkbox(
+                                    checked = params.includeEngineers,
+                                    onCheckedChange = { update(params.copy(includeEngineers = it)) },
+                                    modifier = Modifier.testTag("export_check_engineers")
+                                )
+                                Text("Engineers (${matchedDataset.engineers.size})", style = MaterialTheme.typography.bodySmall)
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                Checkbox(
+                                    checked = params.includeLogs,
+                                    onCheckedChange = { update(params.copy(includeLogs = it)) },
+                                    modifier = Modifier.testTag("export_check_logs")
+                                )
+                                Text("History (${matchedDataset.logs.size})", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
                 }
 
                 // Machine Parameter
@@ -374,22 +496,47 @@ fun ExportReportDialog(
                 }
 
                 Surface(
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = "Ready to export: ${matchedDataset.tasks.size} tasks & ${matchedDataset.logs.size} service/malfunction logs",
-                        style = MaterialTheme.typography.bodySmall,
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier.padding(10.dp)
-                    )
+                    ) {
+                        Text(
+                            text = "Generated filename: $generatedFileName",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.testTag("export_generated_filename")
+                        )
+                        Text(
+                            text = "${matchedDataset.machines.size} machines · ${matchedDataset.warehouseParts.size} parts · ${matchedDataset.tasks.size} tasks · ${matchedDataset.todos.size} to-dos · ${matchedDataset.engineers.size} engineers · ${matchedDataset.logs.size} logs",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         },
         confirmButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.horizontalScroll(rememberScrollState())
+            ) {
+                OutlinedButton(
+                    onClick = { onPreviewReport(isPdf, params) },
+                    enabled = params.hasAnyCategory,
+                    modifier = Modifier.testTag("export_preview_button")
+                ) {
+                    Icon(Icons.Filled.Preview, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Preview")
+                }
                 OutlinedButton(
                     onClick = { onShareReport(isPdf, params) },
+                    enabled = params.hasAnyCategory,
                     modifier = Modifier.testTag("confirm_share_report_button")
                 ) {
                     Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -398,6 +545,7 @@ fun ExportReportDialog(
                 }
                 Button(
                     onClick = { onSaveToDevice(isPdf, params) },
+                    enabled = params.hasAnyCategory,
                     modifier = Modifier.testTag("confirm_save_report_button")
                 ) {
                     Text(if (isPdf) "Save PDF" else "Save Excel")
@@ -472,146 +620,6 @@ fun ImportBackupPreviewDialog(
     )
 }
 
-@Composable
-fun ExcelImportPreviewDialog(
-    preview: ExcelImportPreview,
-    onDismiss: () -> Unit,
-    onConfirm: (replaceExisting: Boolean) -> Unit
-) {
-    val diff = preview.diffSummary
-
-    fun formatCategoryLine(label: String, rawCount: Int, stats: CategoryDiffStats?): String {
-        if (stats == null) return "• $rawCount $label"
-        return "• $label ($rawCount): ${stats.newCount} new · ${stats.updatedCount} updated · ${stats.unchangedSkippedCount} duplicate(s) skipped"
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Import Excel (.xlsx) · Diff Check") },
-        text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier
-                    .heightIn(max = 420.dp)
-                    .verticalScroll(rememberScrollState())
-            ) {
-                if (diff != null) {
-                    Surface(
-                        color = if (diff.totalChanges > 0) {
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
-                        },
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = if (diff.totalChanges > 0) {
-                                "Ready to apply: +${diff.totalNew} new · ~${diff.totalUpdated} updated · ${diff.totalSkippedDuplicates} unchanged duplicates skipped"
-                            } else {
-                                "All ${diff.totalSkippedDuplicates} row(s) already match your database — no duplicates will be added."
-                            },
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (diff.totalChanges > 0) {
-                                MaterialTheme.colorScheme.onPrimaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            modifier = Modifier.padding(10.dp)
-                        )
-                    }
-                } else {
-                    Text(
-                        text = "Detected records in workbook:",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                }
-
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.padding(12.dp)
-                    ) {
-                        if (preview.groups.isNotEmpty() || diff == null) {
-                            Text(formatCategoryLine("Custom Groups", preview.groups.size, diff?.groups), style = MaterialTheme.typography.bodySmall)
-                        }
-                        if (preview.machines.isNotEmpty() || diff == null) {
-                            Text(formatCategoryLine("Machines", preview.machines.size, diff?.machines), style = MaterialTheme.typography.bodySmall)
-                        }
-                        if (preview.tasks.isNotEmpty() || diff == null) {
-                            Text(formatCategoryLine("Maintenance Tasks", preview.tasks.size, diff?.tasks), style = MaterialTheme.typography.bodySmall)
-                        }
-                        if (preview.todos.isNotEmpty() || diff == null) {
-                            Text(formatCategoryLine("To-Do Reminders", preview.todos.size, diff?.todos), style = MaterialTheme.typography.bodySmall)
-                        }
-                        if (preview.warehouseParts.isNotEmpty() || diff == null) {
-                            Text(formatCategoryLine("Warehouse Parts", preview.warehouseParts.size, diff?.warehouseParts), style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                }
-
-                val missingMachines = diff?.missingMachineCodesForTasks.orEmpty()
-                if (preview.warnings.isNotEmpty() || missingMachines.isNotEmpty()) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.6f),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                            modifier = Modifier.padding(10.dp)
-                        ) {
-                            preview.warnings.forEach { warn ->
-                                Text(
-                                    text = "• $warn",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onErrorContainer
-                                )
-                            }
-                            if (missingMachines.isNotEmpty()) {
-                                Text(
-                                    text = "• Tasks skipped for unknown machines (import Machine List too): ${missingMachines.joinToString(", ")}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onErrorContainer
-                                )
-                            }
-                        }
-                    }
-                }
-                Text(
-                    text = "Smart Merge compares against your existing lists by Part Code, Machine Asset Code, and Machine + Task + Cadence so only new or changed rows are applied.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        },
-        confirmButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = { onConfirm(true) },
-                    enabled = preview.totalRecords > 0,
-                    modifier = Modifier.testTag("excel_import_replace_button")
-                ) {
-                    Text("Replace All")
-                }
-                Button(
-                    onClick = { onConfirm(false) },
-                    enabled = preview.totalRecords > 0,
-                    modifier = Modifier.testTag("excel_import_merge_button")
-                ) {
-                    Text(if (diff != null && diff.totalChanges == 0) "Confirm (No New)" else "Smart Merge")
-                }
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
-        }
-    )
-}
 
 @Composable
 fun PcWebPortalDialog(

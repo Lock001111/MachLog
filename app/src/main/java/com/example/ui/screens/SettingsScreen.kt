@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Refresh
@@ -91,6 +92,7 @@ fun SettingsScreen(
     onShareLocalBackup: (File) -> Unit,
     onImportExcelFile: () -> Unit,
     onSaveExcelTemplate: () -> Unit,
+    onExportAllData: () -> Unit = {},
     onSetEngineerName: (String) -> Unit,
     onResetSampleData: () -> Unit,
     onOpenPcWebPortal: () -> Unit,
@@ -186,11 +188,11 @@ fun SettingsScreen(
             }
         }
 
-        // 2. Excel Import (.xlsx)
+        // 2. Excel Import & Export (.xlsx / .pdf)
         item(key = "settings_excel") {
             SettingsSectionCard(
-                title = "Excel Import (.xlsx) · Auto-Deduplication",
-                subtitle = "Import updated lists for Warehouse Inventory, Machine List, Maintenance Tasks, To-Do Reminders, and Custom Groups."
+                title = "Excel & PDF Import / Export · Smart Verification",
+                subtitle = "Import or export Machines, Warehouse Spare Parts, Tasks, To-Do Reminders, Engineers, and History with column confirmation & duplicate/diff checks."
             ) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -218,6 +220,17 @@ fun SettingsScreen(
                         Spacer(Modifier.width(4.dp))
                         Text("Save Template")
                     }
+                }
+                OutlinedButton(
+                    onClick = onExportAllData,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .testTag("settings_export_all_button")
+                ) {
+                    Icon(Icons.Filled.FileDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Export All Data (Excel / PDF with Preview)")
                 }
             }
         }

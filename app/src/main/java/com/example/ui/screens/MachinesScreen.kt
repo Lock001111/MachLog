@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FolderSpecial
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.PrecisionManufacturing
@@ -106,6 +107,7 @@ fun MachinesScreen(
     onRejectTask: (MaintenanceTaskEntity) -> Unit,
     onManageGroups: () -> Unit,
     onImportExcel: () -> Unit,
+    onExportMachines: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var compactShowingDetail by rememberSaveable { mutableStateOf(false) }
@@ -147,6 +149,7 @@ fun MachinesScreen(
                 onAddMachine = onAddMachine,
                 onManageGroups = onManageGroups,
                 onImportExcel = onImportExcel,
+                onExportMachines = onExportMachines,
                 modifier = Modifier
                     .weight(0.43f)
                     .fillMaxHeight()
@@ -199,6 +202,7 @@ fun MachinesScreen(
             onAddMachine = onAddMachine,
             onManageGroups = onManageGroups,
             onImportExcel = onImportExcel,
+            onExportMachines = onExportMachines,
             modifier = modifier.fillMaxSize()
         )
     }
@@ -214,6 +218,7 @@ private fun MachineListPane(
     onAddMachine: () -> Unit,
     onManageGroups: () -> Unit,
     onImportExcel: () -> Unit,
+    onExportMachines: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val filter = state.machineFilter
@@ -421,25 +426,39 @@ private fun MachineListPane(
                 ) {
                     OutlinedButton(
                         onClick = onManageGroups,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                         modifier = Modifier
                             .weight(1f)
                             .minimumInteractiveComponentSize()
                             .testTag("machines_manage_groups_button")
                     ) {
                         Icon(Icons.Filled.FolderSpecial, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Groups", maxLines = 1)
+                        Spacer(Modifier.width(4.dp))
+                        Text("Groups", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     OutlinedButton(
                         onClick = onImportExcel,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                         modifier = Modifier
                             .weight(1f)
                             .minimumInteractiveComponentSize()
                             .testTag("machines_import_excel_button")
                     ) {
                         Icon(Icons.Filled.TableView, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Import Excel", maxLines = 1)
+                        Spacer(Modifier.width(4.dp))
+                        Text("Import", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    OutlinedButton(
+                        onClick = onExportMachines,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .testTag("machines_export_button")
+                    ) {
+                        Icon(Icons.Filled.FileDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Export", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }

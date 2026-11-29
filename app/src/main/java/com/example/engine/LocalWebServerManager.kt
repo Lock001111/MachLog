@@ -44,6 +44,8 @@ import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URLDecoder
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 object LocalWebServerManager {
 
@@ -58,6 +60,7 @@ object LocalWebServerManager {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + serverExceptionHandler)
     private var serverSocket: ServerSocket? = null
     private var acceptJob: Job? = null
+    private val excelPreviewCache = ConcurrentHashMap<String, ExcelImportPreview>()
 
     private val _status = MutableStateFlow(WebPortalStatus())
     val status: StateFlow<WebPortalStatus> = _status.asStateFlow()
@@ -291,6 +294,7 @@ object LocalWebServerManager {
         sb.append("Access-Control-Allow-Origin: *\r\n")
         sb.append("Access-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\n")
         sb.append("Access-Control-Allow-Headers: Content-Type, X-Machina-Pin\r\n")
+        sb.append("Access-Control-Expose-Headers: Content-Disposition\r\n")
         resp.extraHeaders.forEach { (k, v) -> sb.append("$k: $v\r\n") }
         sb.append("Connection: close\r\n\r\n")
 
@@ -694,11 +698,15 @@ object LocalWebServerManager {
                     jsonResponse(200, "OK", WebActionResult(true, "History entry deleted"))
                 }
 
-                // --- Reports (Excel & PDF Download) ---
+                // --- Reports & Master Directory (Excel & PDF Download) ---
                 req.method == "GET" && (req.path == "/api/reports/export.xlsx" || req.path == "/api/reports/export.pdf") -> {
                     val isPdf = req.path.endsWith(".pdf")
                     val params = ExportFilterParams(
+                        includeMachines = req.query["includeMachines"]?.toBooleanStrictOrNull() ?: false,
+                        includeWarehouseParts = req.query["includeWarehouseParts"]?.toBooleanStrictOrNull() ?: false,
                         includeTasks = req.query["includeTasks"]?.toBooleanStrictOrNull() ?: true,
+                        includeTodos = req.query["includeTodos"]?.toBooleanStrictOrNull() ?: false,
+                        includeEngineers = req.query["includeEngineers"]?.toBooleanStrictOrNull() ?: false,
                         includeLogs = req.query["includeLogs"]?.toBooleanStrictOrNull() ?: true,
                         machineId = req.query["machineId"]?.toLongOrNull(),
                         customGroupId = req.query["customGroupId"]?.toLongOrNull(),
@@ -714,7 +722,11 @@ object LocalWebServerManager {
                         machines = dao.getAllMachinesSync(),
                         groups = dao.getAllGroupsSync(),
                         allTasks = dao.getAllTasksSync(),
-                        allLogs = dao.getAllServiceLogsWithPartsSync()
+                        allLogs = dao.getAllServiceLogsWithPartsSync(),
+                        allWarehouseParts = dao.getAllWarehousePartsSync(),
+                        suppliers = dao.getAllSuppliersSync(),
+                        allTodos = dao.getAllTodosSync(),
+                        allEngineers = dao.getAllEngineersSync()
                     )
                     val baos = ByteArrayOutputStream()
                     if (isPdf) {
@@ -722,19 +734,18 @@ object LocalWebServerManager {
                     } else {
                         ReportExportEngine.writeXlsx(baos, params, dataset)
                     }
-                    val stamp = Formatters.formatFileStamp()
-                    val ext = if (isPdf) "pdf" else "xlsx"
+                    val fileName = ReportExportEngine.generateExportFileName(params, dataset, isPdf)
                     val mime = if (isPdf) "application/pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                     HttpResponse(
                         statusCode = 200,
                         statusText = "OK",
                         contentType = mime,
                         body = baos.toByteArray(),
-                        extraHeaders = mapOf("Content-Disposition" to "attachment; filename=\"MachinaLog_Report_$stamp.$ext\"")
+                        extraHeaders = mapOf("Content-Disposition" to "attachment; filename=\"$fileName\"")
                     )
                 }
 
-                // --- Excel Import & Starter Template ---
+                // --- Excel Import, Verification Preview & Starter Template ---
                 req.method == "GET" && req.path == "/api/excel/template.xlsx" -> {
                     val baos = ByteArrayOutputStream()
                     ExcelImportEngine.writeImportTemplateXlsx(baos)
@@ -745,6 +756,121 @@ object LocalWebServerManager {
                         body = baos.toByteArray(),
                         extraHeaders = mapOf("Content-Disposition" to "attachment; filename=\"MachinaLog_Import_Template.xlsx\"")
                     )
+                }
+                req.method == "POST" && req.path == "/api/excel/preview" -> {
+                    val replace = req.query["replace"]?.toBooleanStrictOrNull() ?: false
+                    val defaultEng = prefs.getSnapshot().defaultEngineerName
+                    val parsed = ExcelImportEngine.parseXlsx(ByteArrayInputStream(req.body), defaultEng)
+                    if (parsed.totalRecords == 0) {
+                        jsonResponse(
+                            400,
+                            "Bad Request",
+                            WebActionResult(false, parsed.warnings.firstOrNull() ?: "No valid rows found in Excel file")
+                        )
+                    } else {
+                        val diff = ExcelImportEngine.computeDiffSummary(
+                            preview = parsed,
+                            existingGroups = dao.getAllGroupsSync(),
+                            existingMachines = dao.getAllMachinesSync(),
+                            existingTasks = dao.getAllTasksSync(),
+                            existingTodos = dao.getAllTodosSync(),
+                            existingWarehouseParts = dao.getAllWarehousePartsSync(),
+                            existingEngineers = dao.getAllEngineersSync(),
+                            existingSuppliers = dao.getAllSuppliersSync(),
+                            replaceExisting = replace
+                        )
+                        val enriched = parsed.copy(diffSummary = diff)
+                        if (excelPreviewCache.size >= 5) {
+                            excelPreviewCache.clear()
+                        }
+                        val token = UUID.randomUUID().toString()
+                        excelPreviewCache[token] = enriched
+                        jsonResponse(
+                            200,
+                            "OK",
+                            WebExcelPreviewResponse(
+                                ok = true,
+                                message = "Columns detected & verified",
+                                previewToken = token,
+                                totalRecords = enriched.totalRecords,
+                                sheetDetections = enriched.sheetDetections.map { sd ->
+                                    WebExcelSheetDetectionDto(
+                                        sheetName = sd.sheetName,
+                                        detectedCategory = sd.detectedCategory,
+                                        headerRowNumber = sd.headerRowNumber,
+                                        rawHeaders = sd.rawHeaders,
+                                        columnMappings = sd.columnMappings.map { m ->
+                                            WebExcelColumnMappingDto(m.fieldLabel, m.required, m.matchedHeader)
+                                        },
+                                        parsedRowCount = sd.parsedRowCount,
+                                        sampleRows = sd.sampleRows
+                                    )
+                                },
+                                groups = WebCategoryDiffDto(diff.groups.newCount, diff.groups.updatedCount, diff.groups.unchangedSkippedCount),
+                                machines = WebCategoryDiffDto(diff.machines.newCount, diff.machines.updatedCount, diff.machines.unchangedSkippedCount),
+                                tasks = WebCategoryDiffDto(diff.tasks.newCount, diff.tasks.updatedCount, diff.tasks.unchangedSkippedCount),
+                                todos = WebCategoryDiffDto(diff.todos.newCount, diff.todos.updatedCount, diff.todos.unchangedSkippedCount),
+                                warehouseParts = WebCategoryDiffDto(diff.warehouseParts.newCount, diff.warehouseParts.updatedCount, diff.warehouseParts.unchangedSkippedCount),
+                                engineers = WebCategoryDiffDto(diff.engineers.newCount, diff.engineers.updatedCount, diff.engineers.unchangedSkippedCount),
+                                totalNew = diff.totalNew,
+                                totalUpdated = diff.totalUpdated,
+                                totalSkippedDuplicates = diff.totalSkippedDuplicates,
+                                minorConflictsCount = diff.minorConflictsCount,
+                                conflicts = diff.conflicts.map { c ->
+                                    WebImportConflictDto(
+                                        conflictKey = c.conflictKey,
+                                        category = c.category,
+                                        recordLabel = c.recordLabel,
+                                        summaryTitle = c.summaryTitle,
+                                        differences = c.differences.map { f ->
+                                            WebFieldDiffDto(f.fieldLabel, f.existingValue, f.incomingValue)
+                                        },
+                                        isMinorDiff = c.isMinorDiff
+                                    )
+                                },
+                                missingMachineCodesForTasks = diff.missingMachineCodesForTasks,
+                                warnings = enriched.warnings
+                            )
+                        )
+                    }
+                }
+                req.method == "POST" && req.path == "/api/excel/commit" -> {
+                    val body = decodeJson<WebExcelCommitReq>(req.body) ?: return badRequest()
+                    val preview = excelPreviewCache.remove(body.previewToken)
+                        ?: return jsonResponse(404, "Not Found", WebActionResult(false, "Import session expired. Please re-select the Excel file."))
+                    val resolutionMap = body.conflictResolutions.mapValues { (_, v) ->
+                        if (v.equals("APPLY_INCOMING", ignoreCase = true)) ConflictResolution.APPLY_INCOMING
+                        else ConflictResolution.KEEP_EXISTING
+                    }
+                    val result = ExcelImportEngine.commitImport(
+                        dao = dao,
+                        prefs = prefs,
+                        preview = preview,
+                        replaceExisting = body.replaceExisting,
+                        conflictResolutions = resolutionMap
+                    )
+                    if (result.summary.tasks.newCount > 0 && prefs.getSnapshot().notificationsEnabled) {
+                        val firstNew = preview.tasks.firstOrNull()
+                        if (firstNew != null) {
+                            NotificationChannels.notifyNewTaskCreated(
+                                context = context,
+                                title = firstNew.title,
+                                machineLabel = firstNew.assetCode,
+                                personInCharge = firstNew.personInCharge,
+                                deadlineMillis = firstNew.deadlineMillis,
+                                extraCount = (result.summary.tasks.newCount - 1).coerceAtLeast(0)
+                            )
+                        }
+                    }
+                    val missingNote = if (result.summary.missingMachineCodesForTasks.isNotEmpty()) {
+                        " · Unknown machine codes skipped: ${result.summary.missingMachineCodesForTasks.joinToString(", ")}"
+                    } else ""
+                    val msg = if (body.replaceExisting) {
+                        "Replaced all records (${result.summary.totalNew} imported)$missingNote"
+                    } else {
+                        "Verified Smart Merge: ${result.formatSummaryMessage()}$missingNote"
+                    }
+                    jsonResponse(200, "OK", WebActionResult(true, msg))
                 }
                 req.method == "POST" && req.path == "/api/excel/import" -> {
                     val replace = req.query["replace"]?.toBooleanStrictOrNull() ?: false

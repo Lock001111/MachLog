@@ -31,6 +31,7 @@ import com.example.BuildConfig
 import com.example.engine.AppUpdateChecker
 import com.example.engine.AppUpdateInfo
 import com.example.engine.BackupSyncManager
+import com.example.engine.ConflictResolution
 import com.example.engine.ExcelImportEngine
 import com.example.engine.ExcelImportPreview
 import com.example.engine.ExportDataset
@@ -950,7 +951,11 @@ class MachinaViewModel(application: Application) : AndroidViewModel(application)
             machines = state.machines,
             groups = state.groups,
             allTasks = state.tasks,
-            allLogs = state.serviceLogs
+            allLogs = state.serviceLogs,
+            allWarehouseParts = state.warehouseParts,
+            suppliers = state.suppliers,
+            allTodos = state.todos,
+            allEngineers = state.engineers
         )
     }
 
@@ -986,8 +991,7 @@ class MachinaViewModel(application: Application) : AndroidViewModel(application)
                 runCatching {
                     val app = getApplication<Application>()
                     val dataset = buildFilteredDataset(params)
-                    val stamp = Formatters.formatFileStamp()
-                    val fileName = if (isPdf) "MachinaLog_Report_$stamp.pdf" else "MachinaLog_Report_$stamp.xlsx"
+                    val fileName = ReportExportEngine.generateExportFileName(params, dataset, isPdf)
                     val file = ReportExportEngine.exportToCacheFile(app, fileName, isPdf, params, dataset)
                     FileProvider.getUriForFile(app, "${app.packageName}.fileprovider", file)
                 }
@@ -995,7 +999,7 @@ class MachinaViewModel(application: Application) : AndroidViewModel(application)
             _isBusy.value = false
             result.onSuccess { uri ->
                 val mime = if (isPdf) "application/pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                val title = if (isPdf) "Share PDF Maintenance Report" else "Share Excel Maintenance Report"
+                val title = if (isPdf) "Share PDF Export" else "Share Excel Export"
                 _events.emit(UiEvent.ShareFile(uri, mime, title))
             }.onFailure { err ->
                 _events.emit(UiEvent.Snackbar("Share failed: ${err.localizedMessage ?: "error"}"))
@@ -1105,6 +1109,8 @@ class MachinaViewModel(application: Application) : AndroidViewModel(application)
                         existingTasks = dao.getAllTasksSync(),
                         existingTodos = dao.getAllTodosSync(),
                         existingWarehouseParts = dao.getAllWarehousePartsSync(),
+                        existingEngineers = dao.getAllEngineersSync(),
+                        existingSuppliers = dao.getAllSuppliersSync(),
                         replaceExisting = false
                     )
                     parsed.copy(diffSummary = diff)
@@ -1123,12 +1129,21 @@ class MachinaViewModel(application: Application) : AndroidViewModel(application)
         _pendingExcelImportPreview.value = null
     }
 
-    fun confirmExcelImport(replaceExisting: Boolean) {
+    fun confirmExcelImport(
+        replaceExisting: Boolean,
+        conflictResolutions: Map<String, ConflictResolution> = emptyMap()
+    ) {
         val preview = _pendingExcelImportPreview.value ?: return
         viewModelScope.launch {
             _isBusy.value = true
             val result = withContext(Dispatchers.IO) {
-                ExcelImportEngine.commitImport(dao, prefs, preview, replaceExisting)
+                ExcelImportEngine.commitImport(
+                    dao = dao,
+                    prefs = prefs,
+                    preview = preview,
+                    replaceExisting = replaceExisting,
+                    conflictResolutions = conflictResolutions
+                )
             }
             if (result.summary.tasks.newCount > 0 && uiState.value.preferences.notificationsEnabled) {
                 val firstNew = preview.tasks.firstOrNull()

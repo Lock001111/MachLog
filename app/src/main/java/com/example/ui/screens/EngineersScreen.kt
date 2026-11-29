@@ -30,9 +30,11 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Engineering
+import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.TableView
 import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -93,6 +95,8 @@ fun EngineersScreen(
     onEditTask: (MaintenanceTaskEntity) -> Unit,
     onViewEngineerTasksInTab: (String) -> Unit,
     onViewEngineerHistoryInTab: (String) -> Unit,
+    onImportExcel: () -> Unit = {},
+    onExportEngineers: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var searchQuery by rememberSaveable { mutableStateOf("") }
@@ -157,17 +161,46 @@ fun EngineersScreen(
         }
 
         item(key = "engineers_search") {
-            CompactSearchField(
-                value = searchQuery,
-                onValueChange = {
-                    searchQuery = it
-                    currentPage = 0
-                },
-                placeholder = "Search engineer name, badge ID, role, shift...",
-                searchTag = "engineers_search_input",
-                contentDescription = "Search engineers",
-                modifier = Modifier.fillMaxWidth()
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                CompactSearchField(
+                    value = searchQuery,
+                    onValueChange = {
+                        searchQuery = it
+                        currentPage = 0
+                    },
+                    placeholder = "Search engineer name, badge ID, role, shift...",
+                    searchTag = "engineers_search_input",
+                    contentDescription = "Search engineers",
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    OutlinedButton(
+                        onClick = onImportExcel,
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .testTag("engineers_import_excel_button")
+                    ) {
+                        Icon(Icons.Filled.TableView, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Import Excel", maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = onExportEngineers,
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .testTag("engineers_export_button")
+                    ) {
+                        Icon(Icons.Filled.FileDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Export Engineers", maxLines = 1)
+                    }
+                }
+            }
         }
 
         if (filtered.isEmpty()) {

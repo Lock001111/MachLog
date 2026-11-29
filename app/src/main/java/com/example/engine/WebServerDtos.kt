@@ -290,3 +290,75 @@ data class WebActionResult(
     val ok: Boolean,
     val message: String
 )
+
+@JsonClass(generateAdapter = true)
+data class WebExcelColumnMappingDto(
+    val fieldLabel: String,
+    val required: Boolean,
+    val matchedHeader: String? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class WebExcelSheetDetectionDto(
+    val sheetName: String,
+    val detectedCategory: String,
+    val headerRowNumber: Int,
+    val rawHeaders: List<String>,
+    val columnMappings: List<WebExcelColumnMappingDto>,
+    val parsedRowCount: Int,
+    val sampleRows: List<List<String>>
+)
+
+@JsonClass(generateAdapter = true)
+data class WebFieldDiffDto(
+    val fieldLabel: String,
+    val existingValue: String,
+    val incomingValue: String
+)
+
+@JsonClass(generateAdapter = true)
+data class WebImportConflictDto(
+    val conflictKey: String,
+    val category: String,
+    val recordLabel: String,
+    val summaryTitle: String,
+    val differences: List<WebFieldDiffDto>,
+    val isMinorDiff: Boolean
+)
+
+@JsonClass(generateAdapter = true)
+data class WebCategoryDiffDto(
+    val newCount: Int = 0,
+    val updatedCount: Int = 0,
+    val unchangedSkippedCount: Int = 0
+)
+
+@JsonClass(generateAdapter = true)
+data class WebExcelPreviewResponse(
+    val ok: Boolean,
+    val message: String = "",
+    val previewToken: String = "",
+    val totalRecords: Int = 0,
+    val sheetDetections: List<WebExcelSheetDetectionDto> = emptyList(),
+    val groups: WebCategoryDiffDto = WebCategoryDiffDto(),
+    val machines: WebCategoryDiffDto = WebCategoryDiffDto(),
+    val tasks: WebCategoryDiffDto = WebCategoryDiffDto(),
+    val todos: WebCategoryDiffDto = WebCategoryDiffDto(),
+    val warehouseParts: WebCategoryDiffDto = WebCategoryDiffDto(),
+    val engineers: WebCategoryDiffDto = WebCategoryDiffDto(),
+    val totalNew: Int = 0,
+    val totalUpdated: Int = 0,
+    val totalSkippedDuplicates: Int = 0,
+    val minorConflictsCount: Int = 0,
+    val conflicts: List<WebImportConflictDto> = emptyList(),
+    val missingMachineCodesForTasks: List<String> = emptyList(),
+    val warnings: List<String> = emptyList()
+)
+
+@JsonClass(generateAdapter = true)
+data class WebExcelCommitReq(
+    val previewToken: String,
+    val replaceExisting: Boolean = false,
+    val conflictResolutions: Map<String, String> = emptyMap()
+)
+

@@ -340,6 +340,75 @@
       display: none; box-shadow: 0 8px 24px rgba(0,0,0,0.22);
     }
     .muted { color: var(--muted); font-size: 12px; }
+
+    /* Export Preview Document Styles */
+    .exp-doc-frame {
+      border: 1.5px solid var(--border); border-radius: 12px; background: var(--surface); overflow: hidden;
+    }
+    .exp-doc-header {
+      background: var(--primary); color: var(--primary-fg);
+      padding: 8px 14px; display: flex; justify-content: space-between; align-items: center;
+      font-size: 11px; font-weight: 700; letter-spacing: .03em;
+    }
+    .exp-title-banner {
+      background: var(--primary-soft); border-bottom: 1.5px solid var(--border);
+      padding: 12px 16px;
+    }
+    .exp-title-banner h2 { margin: 0 0 4px; font-size: 17px; color: var(--primary); }
+    .exp-section-box {
+      margin: 12px 14px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden;
+    }
+    .exp-section-head {
+      background: var(--surface-alt); padding: 9px 12px; border-bottom: 1px solid var(--border);
+    }
+    .exp-section-head strong { font-size: 13px; color: var(--primary); display: block; }
+    .exp-explain { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+    .exp-table-wrap { overflow-x: auto; }
+    .exp-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    .exp-table th {
+      background: var(--primary); color: var(--primary-fg);
+      border: 1px solid rgba(255,255,255,0.22); padding: 7px 9px; font-size: 11px;
+      text-transform: uppercase; letter-spacing: .03em; white-space: nowrap;
+    }
+    .exp-table td {
+      border: 1px solid var(--border); padding: 6px 9px; vertical-align: top;
+    }
+    .exp-table tbody tr:nth-child(even) td { background: var(--surface-alt); }
+    .exp-doc-footer {
+      background: var(--surface-alt); border-top: 1.5px solid var(--border);
+      padding: 7px 14px; display: flex; justify-content: space-between; align-items: center;
+      font-size: 11px; color: var(--muted); font-weight: 600;
+    }
+
+    /* 2-Step Excel Verification Styles */
+    .imp-step-bar { display: flex; gap: 8px; margin-bottom: 4px; }
+    .imp-step {
+      flex: 1; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--surface-alt); font-size: 12px; font-weight: 700; color: var(--muted);
+    }
+    .imp-step.active { background: var(--primary-soft); border-color: var(--primary); color: var(--primary); }
+    .imp-step.done { background: var(--ok-soft); border-color: var(--ok); color: var(--ok); }
+    .imp-sheet-card {
+      border: 1px solid var(--border); border-radius: 10px; padding: 11px 12px; background: var(--surface-alt);
+    }
+    .imp-map-chip {
+      display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 6px;
+      font-size: 11px; font-weight: 600; border: 1px solid var(--border); background: var(--surface);
+    }
+    .imp-map-chip.ok { background: var(--ok-soft); color: var(--ok); border-color: var(--ok); }
+    .imp-map-chip.miss { background: var(--danger-soft); color: var(--danger); border-color: var(--danger); }
+    .imp-conflict-banner {
+      border: 1.5px solid var(--warn); background: var(--warn-soft); color: var(--text);
+      border-radius: 10px; padding: 11px 13px;
+    }
+    .imp-conflict-card {
+      border: 1.5px solid var(--border); border-radius: 10px; padding: 10px 12px; background: var(--surface);
+    }
+    .imp-conflict-card.minor { border-color: var(--warn); }
+    .imp-diff-row {
+      display: grid; grid-template-columns: 120px 1fr 20px 1fr; gap: 6px; align-items: center;
+      font-size: 12px; padding: 4px 6px; border-radius: 6px; background: var(--surface-alt); margin-top: 4px;
+    }
   </style>
 </head>
 <body>
@@ -475,6 +544,17 @@ const appState = {
   },
   reportFilter: { machineId: '', groupId: '', pic: '', cadence: '', outcome: '', start: '', end: '' },
   draftParts: [],
+  exportConfig: {
+    includeMachines: false,
+    includeWarehouseParts: false,
+    includeTasks: true,
+    includeTodos: false,
+    includeEngineers: false,
+    includeLogs: true,
+    format: 'PDF',
+    applyReportFilters: false
+  },
+  excelPreview: null,
   updateStatusText: '',
   latestReleaseInfo: null
 };
@@ -1037,9 +1117,15 @@ function renderTab() {
 function renderTasks(root, d) {
   const openTodosCount = (d.todos || []).filter(td => !td.isCompleted).length + (d.tasks || []).filter(t => t.reminderEnabled).length;
   const subtabActionHtml = appState.taskSubTab === 'todos'
-    ? `<button class="btn-primary btn-std" title="Create New Reminder" onclick="openTodoModal()">${iconSvg('plus')} New Reminder</button>`
-    : `<button class="btn btn-std" title="Import Excel (.xlsx)" onclick="triggerQuickExcelImport()">${iconSvg('upload')} Import Excel</button>
-       <button class="btn-primary btn-std" title="Create New Maintenance Task" onclick="openTaskModal()">${iconSvg('plus')} New Task</button>`;
+    ? `<button class="btn btn-std" title="Import Excel (.xlsx)" onclick="triggerQuickExcelImport()">${iconSvg('upload')} Import Excel</button>
+       <button class="btn btn-std" title="Preview &amp; Export Tasks / To-Dos" onclick="openExportModal('TASKS_TODOS')">${iconSvg('download')} Export</button>
+       <button class="btn-primary btn-std" title="Create New Reminder" onclick="openTodoModal()">${iconSvg('plus')} New Reminder</button>`
+    : appState.taskSubTab === 'history'
+      ? `<button class="btn btn-std" title="Import Excel (.xlsx)" onclick="triggerQuickExcelImport()">${iconSvg('upload')} Import Excel</button>
+         <button class="btn-primary btn-std" title="Preview &amp; Export History Reports" onclick="openExportModal('REPORTS')">${iconSvg('download')} Export History</button>`
+      : `<button class="btn btn-std" title="Import Excel (.xlsx)" onclick="triggerQuickExcelImport()">${iconSvg('upload')} Import Excel</button>
+         <button class="btn btn-std" title="Preview &amp; Export Tasks / To-Dos" onclick="openExportModal('TASKS_TODOS')">${iconSvg('download')} Export</button>
+         <button class="btn-primary btn-std" title="Create New Maintenance Task" onclick="openTaskModal()">${iconSvg('plus')} New Task</button>`;
 
   const subtabsHtml = `
     <div class="subtabs-bar">
@@ -2174,6 +2260,7 @@ function renderMachines(root, d) {
           <strong>Machines (${filtered.length})</strong>
           <div class="row">
             <button class="btn btn-sm" title="Import Excel (.xlsx)" onclick="triggerQuickExcelImport()">${iconSvg('upload')} Import</button>
+            <button class="btn btn-sm" title="Preview &amp; Export Machines" onclick="openExportModal('MACHINES')">${iconSvg('download')} Export</button>
             <button class="btn-primary btn-std" title="Add Machine" onclick="openMachineModal()">${iconSvg('plus')} Add Machine</button>
           </div>
         </div>
@@ -2354,6 +2441,7 @@ function renderWarehouse(root, d) {
         <div class="row">
           <button class="btn btn-std" title="Configure Suppliers" onclick="switchTab('suppliers')">${iconSvg('supplier')} Suppliers (${(d.suppliers || []).length})</button>
           <button class="btn btn-std" title="Import Excel (.xlsx)" onclick="triggerQuickExcelImport()">${iconSvg('upload')} Import Excel</button>
+          <button class="btn btn-std" title="Preview &amp; Export Warehouse Parts" onclick="openExportModal('WAREHOUSE')">${iconSvg('download')} Export</button>
           <button class="btn-primary btn-std" title="Add Warehouse Spare Part" onclick="openWarehouseModal()">${iconSvg('plus')} Add Part</button>
         </div>
       </div>
@@ -2752,7 +2840,11 @@ function renderEngineers(root, d) {
           <strong>Registered Maintenance Engineers (${enriched.length})</strong>
           <div class="muted">Only engineers listed here can be assigned as PIC or Assistants</div>
         </div>
-        <button class="btn-primary btn-std" title="Add Maintenance Engineer" onclick="openEngineerModal()">${iconSvg('plus')} Add Engineer</button>
+        <div class="row">
+          <button class="btn btn-std" title="Import Engineers from Excel (.xlsx)" onclick="triggerQuickExcelImport()">${iconSvg('upload')} Import Excel</button>
+          <button class="btn btn-std" title="Preview &amp; Export Engineers" onclick="openExportModal('ENGINEERS')">${iconSvg('download')} Export</button>
+          <button class="btn-primary btn-std" title="Add Maintenance Engineer" onclick="openEngineerModal()">${iconSvg('plus')} Add Engineer</button>
+        </div>
       </div>
       <div class="filter-bar" style="grid-template-columns:1fr;">
         <input placeholder="Search by name, employee ID, role, shift..." value="${esc(appState.engineerSearch)}" oninput="appState.engineerSearch=this.value; appState.pages.engineers=0; renderTab()" />
@@ -3073,12 +3165,14 @@ function renderReports(root, d) {
     <div class="card">
       <div class="between" style="margin-bottom:10px;">
         <div>
-          <strong>Export Filtered Reports (Excel &amp; PDF)</strong>
+          <strong>Export Filtered Reports &amp; Master Data (Excel &amp; PDF)</strong>
           <div class="muted">Reports are automatically generated when maintenance tasks are marked Done or Rejected</div>
         </div>
         <div class="row">
-          <button class="btn-primary btn-std" onclick="downloadWithPin('/api/reports/export.xlsx?${qs}', 'MachinaLog_Report.xlsx')">${iconSvg('download')} Excel (.xlsx)</button>
-          <button class="btn-std" onclick="downloadWithPin('/api/reports/export.pdf?${qs}', 'MachinaLog_Report.pdf')">${iconSvg('download')} PDF (.pdf)</button>
+          <button class="btn btn-std" title="Preview Report Layout" onclick="previewFilteredReport()">Preview</button>
+          <button class="btn btn-std" title="Choose Sections &amp; Preview Export" onclick="openExportModal('REPORTS')">Custom Export</button>
+          <button class="btn-primary btn-std" onclick="downloadWithPin('/api/reports/export.xlsx?${qs}', buildWebExportFileName({includeTasks:true,includeLogs:true}, false, true))">${iconSvg('download')} Excel (.xlsx)</button>
+          <button class="btn-std" onclick="downloadWithPin('/api/reports/export.pdf?${qs}', buildWebExportFileName({includeTasks:true,includeLogs:true}, true, true))">${iconSvg('download')} PDF (.pdf)</button>
         </div>
       </div>
       <div class="grid-2">
@@ -3136,16 +3230,17 @@ function renderSettings(root, d) {
   root.innerHTML = `
     <div class="grid-2">
       <div class="card">
-        <strong>Excel Bulk Import (.xlsx)</strong>
-        <div class="muted" style="margin-bottom:10px;">Download the multi-sheet template or upload an Excel file from your PC. Duplicates across machines, tasks, and warehouse parts are automatically checked.</div>
+        <strong>Excel Bulk Import (.xlsx) &amp; Multi-Sheet Export</strong>
+        <div class="muted" style="margin-bottom:10px;">Download the multi-sheet template, upload an Excel file with 2-step column &amp; conflict verification, or export all Machines, Spare Parts, Tasks, To-Do Reminders &amp; Engineers.</div>
         <div class="row" style="margin-bottom:12px;">
           <button onclick="downloadWithPin('/api/excel/template.xlsx', 'MachinaLog_Import_Template.xlsx')">${iconSvg('download')} Download Template (.xlsx)</button>
+          <button class="btn-primary" onclick="openExportModal('ALL')">${iconSvg('download')} Export All Data (Preview / PDF / Excel)</button>
         </div>
-        <label>Select Excel File (.xlsx)</label>
+        <label>Select Excel File (.xlsx) to Verify &amp; Import</label>
         <div class="row">
           <input type="file" id="upload-xlsx" accept=".xlsx" style="flex:1;" />
-          <button class="btn-primary btn-sm" onclick="uploadExcel(false, this)">${iconSvg('upload')} Smart Merge</button>
-          <button class="btn-sm btn-danger" onclick="uploadExcel(true, this)">Replace All</button>
+          <button class="btn-primary btn-sm" onclick="uploadExcel(false, this)">${iconSvg('upload')} Verify &amp; Smart Merge</button>
+          <button class="btn-sm btn-danger" onclick="uploadExcel(true, this)">Verify &amp; Replace All</button>
         </div>
       </div>
 
@@ -3302,12 +3397,22 @@ function buildReportQuery() {
 async function downloadWithPin(url, fallbackName) {
   await withBusy('Preparing download...', async () => {
     const resp = await apiFetch(url);
+    if (!resp.ok) {
+      let msg = 'Download failed';
+      try { const j = await resp.json(); if (j && j.message) msg = j.message; } catch (_) {}
+      throw new Error(msg);
+    }
+    let fileName = fallbackName;
+    const disp = resp.headers.get('Content-Disposition') || '';
+    const match = disp.match(/filename\*?=(?:UTF-8'')?["']?([^"';]+)["']?/i);
+    if (match && match[1]) fileName = decodeURIComponent(match[1].trim());
     const blob = await resp.blob();
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = fallbackName;
+    a.download = fileName;
     a.click();
     URL.revokeObjectURL(a.href);
+    showToast('Downloaded ' + fileName);
   });
 }
 
@@ -3320,34 +3425,16 @@ function triggerQuickExcelImport() {
 async function handleQuickExcelUpload(input) {
   const file = input.files[0];
   if (!file) return;
-  await withBusy('Importing Excel...', async () => {
-    const resp = await apiFetch('/api/excel/import?replace=false', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/octet-stream' },
-      body: await file.arrayBuffer()
-    });
-    const json = await resp.json();
-    if (!resp.ok || !json.ok) throw new Error(json.message || 'Excel import failed');
-    showToast(json.message);
-    await refreshState(true);
-  });
+  const buf = await file.arrayBuffer();
+  await openExcelVerificationFlow(buf, false, null);
 }
 
 async function uploadExcel(replace, btnEl) {
   const file = document.getElementById('upload-xlsx').files[0];
   if (!file) return showToast('Select an .xlsx file first');
-  if (replace && !confirm('Replace all existing records with this Excel workbook?')) return;
-  await withBusy('Importing Excel...', async () => {
-    const resp = await apiFetch(`/api/excel/import?replace=${replace}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/octet-stream' },
-      body: await file.arrayBuffer()
-    });
-    const json = await resp.json();
-    if (!resp.ok || !json.ok) throw new Error(json.message || 'Excel import failed');
-    showToast(json.message);
-    await refreshState(true);
-  }, btnEl);
+  if (replace && !confirm('Review & replace all existing records with this Excel workbook?')) return;
+  const buf = await file.arrayBuffer();
+  await openExcelVerificationFlow(buf, replace, btnEl);
 }
 
 async function uploadBackup(mode, btnEl) {
@@ -3563,6 +3650,573 @@ function shiftCalendarMonth(delta) {
   appState.calendarYear = y;
   appState.calendarMonth = m;
   openCalendarModal(false);
+}
+
+// --- EXPORT BUILDER, SMART FILENAME & DOCUMENT PREVIEW ---
+function sanitizeWebFileToken(raw) {
+  return String(raw || '').trim().replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 28) || 'Filter';
+}
+
+function formatFileStampWeb(ts = Date.now()) {
+  const dt = new Date(ts);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${dt.getFullYear()}${p(dt.getMonth() + 1)}${p(dt.getDate())}_${p(dt.getHours())}${p(dt.getMinutes())}`;
+}
+
+function computeExportDatasetWeb(cfg) {
+  const d = appState.data || { machines: [], groups: [], tasks: [], todos: [], warehouseParts: [], suppliers: [], engineers: [], serviceLogs: [] };
+  const mMap = byIdMap(d.machines);
+  const gMap = byIdMap(d.groups);
+  const supMap = byIdMap(d.suppliers || []);
+  const rf = cfg.applyReportFilters ? appState.reportFilter : { machineId: '', groupId: '', pic: '', cadence: '', outcome: '', start: '', end: '' };
+  const startMs = rf.start ? new Date(rf.start + 'T00:00:00').getTime() : null;
+  const endMs = rf.end ? new Date(rf.end + 'T23:59:59').getTime() : null;
+
+  const machines = !cfg.includeMachines ? [] : (d.machines || []).filter(m => {
+    if (rf.machineId && String(m.id) !== String(rf.machineId)) return false;
+    if (rf.groupId && String(m.groupId || '') !== String(rf.groupId)) return false;
+    return true;
+  });
+  const warehouseParts = !cfg.includeWarehouseParts ? [] : (d.warehouseParts || []);
+  const tasks = !cfg.includeTasks ? [] : (d.tasks || []).filter(t => {
+    const m = mMap[t.machineId];
+    const effGroup = t.groupId || m?.groupId || null;
+    if (rf.machineId && String(t.machineId) !== String(rf.machineId)) return false;
+    if (rf.groupId && String(effGroup || '') !== String(rf.groupId)) return false;
+    if (rf.pic) {
+      const picLower = rf.pic.toLowerCase();
+      if ((t.personInCharge || '').toLowerCase() !== picLower && !parseEngineerList(t.assistantEngineers).some(a => a.toLowerCase() === picLower)) return false;
+    }
+    if (rf.cadence && t.cadence !== rf.cadence) return false;
+    if (startMs && t.deadlineMillis < startMs) return false;
+    if (endMs && t.deadlineMillis > endMs) return false;
+    return true;
+  });
+  const todos = !cfg.includeTodos ? [] : (d.todos || []).filter(td => {
+    const m = td.machineId ? mMap[td.machineId] : null;
+    const effGroup = td.groupId || m?.groupId || null;
+    if (rf.machineId && String(td.machineId || '') !== String(rf.machineId)) return false;
+    if (rf.groupId && String(effGroup || '') !== String(rf.groupId)) return false;
+    if (rf.pic && (td.personInCharge || '').toLowerCase() !== rf.pic.toLowerCase()) return false;
+    if (startMs && td.dueAtMillis < startMs) return false;
+    if (endMs && td.dueAtMillis > endMs) return false;
+    return true;
+  });
+  const engineers = !cfg.includeEngineers ? [] : (d.engineers || []).filter(e => {
+    if (rf.pic && (e.name || '').toLowerCase() !== rf.pic.toLowerCase()) return false;
+    return true;
+  });
+  const logs = !cfg.includeLogs ? [] : filterReportsList(d);
+  return { mMap, gMap, supMap, machines, warehouseParts, tasks, todos, engineers, logs };
+}
+
+function buildWebExportFileName(cfg, isPdf, applyFilters = cfg.applyReportFilters) {
+  const d = appState.data || { machines: [], groups: [] };
+  const selected = [];
+  if (cfg.includeMachines) selected.push('Machines');
+  if (cfg.includeWarehouseParts) selected.push('SpareParts');
+  if (cfg.includeTasks) selected.push('Tasks');
+  if (cfg.includeTodos) selected.push('TodoReminders');
+  if (cfg.includeEngineers) selected.push('Engineers');
+  if (cfg.includeLogs) selected.push('ServiceReport');
+
+  let scopeSlug = 'Report';
+  if (selected.length === 6) scopeSlug = 'Full_Directory_Report';
+  else if (selected.length === 1) scopeSlug = selected[0];
+  else if (selected.length === 2 && cfg.includeTasks && cfg.includeLogs) scopeSlug = 'Maintenance_Report';
+  else if (selected.length > 0 && selected.length <= 3) scopeSlug = selected.join('_');
+  else if (selected.length > 3) scopeSlug = 'Selected_Operations';
+
+  const quals = [];
+  if (applyFilters) {
+    const rf = appState.reportFilter;
+    if (rf.machineId) {
+      const m = (d.machines || []).find(x => String(x.id) === String(rf.machineId));
+      if (m) quals.push(sanitizeWebFileToken(m.assetCode));
+    }
+    if (rf.groupId) {
+      const g = (d.groups || []).find(x => String(x.id) === String(rf.groupId));
+      if (g) quals.push(sanitizeWebFileToken(g.name));
+    }
+    if (rf.pic) quals.push(sanitizeWebFileToken(rf.pic));
+    if (rf.cadence) quals.push(rf.cadence.charAt(0) + rf.cadence.slice(1).toLowerCase());
+    if (rf.outcome) quals.push(rf.outcome === 'DONE' ? 'Done' : 'Rejected');
+  }
+  const qPart = quals.length ? '_' + quals.slice(0, 2).join('_') : '';
+  return `MachinaLog_${scopeSlug}${qPart}_${formatFileStampWeb()}.${isPdf ? 'pdf' : 'xlsx'}`;
+}
+
+function buildWebExportQuery(cfg) {
+  const p = new URLSearchParams(cfg.applyReportFilters ? buildReportQuery() : '');
+  p.set('includeMachines', cfg.includeMachines ? 'true' : 'false');
+  p.set('includeWarehouseParts', cfg.includeWarehouseParts ? 'true' : 'false');
+  p.set('includeTasks', cfg.includeTasks ? 'true' : 'false');
+  p.set('includeTodos', cfg.includeTodos ? 'true' : 'false');
+  p.set('includeEngineers', cfg.includeEngineers ? 'true' : 'false');
+  p.set('includeLogs', cfg.includeLogs ? 'true' : 'false');
+  return p.toString();
+}
+
+function openExportModal(preset = null) {
+  if (preset === 'ALL') {
+    Object.assign(appState.exportConfig, { includeMachines: true, includeWarehouseParts: true, includeTasks: true, includeTodos: true, includeEngineers: true, includeLogs: true, applyReportFilters: false });
+  } else if (preset === 'MACHINES') {
+    Object.assign(appState.exportConfig, { includeMachines: true, includeWarehouseParts: false, includeTasks: false, includeTodos: false, includeEngineers: false, includeLogs: false, applyReportFilters: false });
+  } else if (preset === 'WAREHOUSE') {
+    Object.assign(appState.exportConfig, { includeMachines: false, includeWarehouseParts: true, includeTasks: false, includeTodos: false, includeEngineers: false, includeLogs: false, applyReportFilters: false });
+  } else if (preset === 'TASKS_TODOS') {
+    Object.assign(appState.exportConfig, { includeMachines: false, includeWarehouseParts: false, includeTasks: true, includeTodos: true, includeEngineers: false, includeLogs: false, applyReportFilters: false });
+  } else if (preset === 'ENGINEERS') {
+    Object.assign(appState.exportConfig, { includeMachines: false, includeWarehouseParts: false, includeTasks: false, includeTodos: false, includeEngineers: true, includeLogs: false, applyReportFilters: false });
+  } else if (preset === 'REPORTS') {
+    Object.assign(appState.exportConfig, { includeMachines: false, includeWarehouseParts: false, includeTasks: true, includeTodos: false, includeEngineers: false, includeLogs: true, applyReportFilters: true });
+  }
+  renderExportBuilderModal();
+}
+
+function renderExportBuilderModal() {
+  const d = appState.data;
+  if (!d) return;
+  const cfg = appState.exportConfig;
+  const ds = computeExportDatasetWeb(cfg);
+  const isPdf = cfg.format === 'PDF';
+  const genFile = buildWebExportFileName(cfg, isPdf);
+  const anySelected = cfg.includeMachines || cfg.includeWarehouseParts || cfg.includeTasks || cfg.includeTodos || cfg.includeEngineers || cfg.includeLogs;
+
+  const presets = [
+    ['ALL', 'All Data'],
+    ['MACHINES', 'Machines'],
+    ['WAREHOUSE', 'Spare Parts'],
+    ['TASKS_TODOS', 'Tasks & To-Dos'],
+    ['ENGINEERS', 'Engineers'],
+    ['REPORTS', 'Reports']
+  ];
+  const toggles = [
+    ['includeMachines', 'Machines Directory', (d.machines || []).length, 'Asset codes, locations, models, statuses & custom groups.'],
+    ['includeWarehouseParts', 'Warehouse Spare Parts', (d.warehouseParts || []).length, 'Part codes, descriptions, units, supplier & pricing details.'],
+    ['includeTasks', 'Maintenance Tasks', (d.tasks || []).length, 'Active scheduled tasks, cadences, deadlines & assigned PICs.'],
+    ['includeTodos', 'To-Do Reminders', (d.todos || []).length, 'Checklist reminders, repeat cadence, due timestamps & completion status.'],
+    ['includeEngineers', 'Engineers Roster', (d.engineers || []).length, 'Registered engineers, employee codes, roles & shifts.'],
+    ['includeLogs', 'Service History & Reports', (d.serviceLogs || []).length, 'Completed/rejected maintenance records with spare parts consumed.']
+  ];
+
+  const bodyHtml = `
+    <div>
+      <label>Export Format</label>
+      <div class="row">
+        <button class="chip ${isPdf ? 'active' : ''}" onclick="appState.exportConfig.format='PDF'; renderExportBuilderModal()">Formatted PDF Report (.pdf)</button>
+        <button class="chip ${!isPdf ? 'active' : ''}" onclick="appState.exportConfig.format='XLSX'; renderExportBuilderModal()">Styled Excel Workbook (.xlsx)</button>
+      </div>
+    </div>
+    <div>
+      <label>Quick Scope Presets</label>
+      <div class="chip-row" style="margin:0;">
+        ${presets.map(([k, lbl]) => `<button class="chip" onclick="openExportModal('${k}')">${esc(lbl)}</button>`).join('')}
+      </div>
+    </div>
+    <div>
+      <div class="between" style="margin-bottom:4px;">
+        <label style="margin:0;">Sections Included in File</label>
+        <label class="filter-check" style="height:28px;font-size:11px;">
+          <input type="checkbox" ${cfg.applyReportFilters ? 'checked' : ''} onchange="appState.exportConfig.applyReportFilters=this.checked; renderExportBuilderModal()" />
+          Apply Reports Tab Filters
+        </label>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        ${toggles.map(([key, title, totalCnt, desc]) => `
+          <label style="margin:0;cursor:pointer;border:1px solid ${cfg[key] ? 'var(--primary)' : 'var(--border)'};background:${cfg[key] ? 'var(--primary-soft)' : 'var(--surface-alt)'};border-radius:9px;padding:8px 10px;display:flex;gap:8px;align-items:flex-start;">
+            <input type="checkbox" style="width:auto;margin-top:3px;" ${cfg[key] ? 'checked' : ''} onchange="appState.exportConfig['${key}']=this.checked; renderExportBuilderModal()" />
+            <div>
+              <div style="font-size:12.5px;font-weight:700;color:var(--text);">${esc(title)} <span class="pill">${totalCnt}</span></div>
+              <div class="muted" style="font-size:11px;">${esc(desc)}</div>
+            </div>
+          </label>
+        `).join('')}
+      </div>
+    </div>
+    <div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;background:var(--surface-alt);">
+      <div class="between">
+        <span style="font-size:12px;font-weight:700;">Generated File Name</span>
+        <span class="pill pill-primary">${esc(genFile)}</span>
+      </div>
+      <div class="muted" style="margin-top:4px;">
+        Includes title banner, header &amp; footer on every page, section explanations, and bordered color-coded tables (${ds.machines.length + ds.warehouseParts.length + ds.tasks.length + ds.todos.length + ds.engineers.length + ds.logs.length} rows ready).
+      </div>
+    </div>`;
+
+  const qs = buildWebExportQuery(cfg);
+  const footerHtml = `
+    <button class="btn" ${anySelected ? '' : 'disabled'} onclick="openExportPreviewModal()">Preview Document</button>
+    <button class="btn-primary" ${anySelected ? '' : 'disabled'} onclick="downloadWithPin('/api/reports/export.${isPdf ? 'pdf' : 'xlsx'}?${qs}', '${esc(genFile)}')">${iconSvg('download')} Download ${isPdf ? 'PDF' : 'Excel'}</button>`;
+
+  openModal('Configure Export & Preview', bodyHtml, footerHtml, false);
+}
+
+function previewFilteredReport() {
+  Object.assign(appState.exportConfig, {
+    includeMachines: false, includeWarehouseParts: false,
+    includeTasks: true, includeTodos: false, includeEngineers: false, includeLogs: true,
+    format: 'PDF', applyReportFilters: true
+  });
+  openExportPreviewModal();
+}
+
+function openExportPreviewModal() {
+  const cfg = appState.exportConfig;
+  const ds = computeExportDatasetWeb(cfg);
+  const isPdf = cfg.format === 'PDF';
+  const genFile = buildWebExportFileName(cfg, isPdf);
+  const nowStr = fmtDate(Date.now());
+  const qs = buildWebExportQuery(cfg);
+  const { mMap, gMap, supMap } = ds;
+
+  const sections = [];
+  if (cfg.includeMachines) {
+    sections.push({
+      title: `Machines Directory (${ds.machines.length})`,
+      explain: 'Registered plant machinery with asset codes, zone locations, models, custom groups, and operational status.',
+      cols: ['Asset Code', 'Machine Name', 'Location / Zone', 'Model / Spec', 'Group', 'Status'],
+      rows: ds.machines.map(m => [
+        m.assetCode, m.name, m.locationZone || '-', m.modelInfo || '-',
+        m.groupId && gMap[m.groupId] ? gMap[m.groupId].name : 'Ungrouped',
+        (m.status || 'OPERATIONAL').replace('_', ' ')
+      ])
+    });
+  }
+  if (cfg.includeWarehouseParts) {
+    sections.push({
+      title: `Warehouse Spare Parts Catalog (${ds.warehouseParts.length})`,
+      explain: 'Approved spare part master list showing part codes, descriptions, unit of measure, linked suppliers, SKUs, and pricing.',
+      cols: ['Part Code', 'Part Name & Description', 'Unit', 'Supplier', 'SKU', 'Unit Price'],
+      rows: ds.warehouseParts.map(w => {
+        const sup = w.supplierId ? supMap[w.supplierId] : null;
+        return [
+          w.partCode,
+          [w.partName, w.partDescription].filter(Boolean).join(' · ') || '-',
+          w.defaultUnit || 'pcs',
+          sup ? sup.companyName : '-',
+          w.supplierPartSku || '-',
+          fmtCurrencyPriceWeb(w.unitPrice, w.currency)
+        ];
+      })
+    });
+  }
+  if (cfg.includeTasks) {
+    sections.push({
+      title: `Scheduled Maintenance Tasks (${ds.tasks.length})`,
+      explain: 'Active preventative and corrective maintenance schedules ordered by upcoming deadlines, priority level, and engineer PIC.',
+      cols: ['Machine', 'Task Title', 'Cadence', 'Priority', 'Deadline', 'Assigned Engineers'],
+      rows: ds.tasks.map(t => {
+        const m = mMap[t.machineId];
+        return [
+          m ? `${m.assetCode} · ${m.name}` : '-',
+          t.title, t.cadence, t.priority || 'NORMAL',
+          fmtDate(t.deadlineMillis),
+          [t.personInCharge, t.assistantEngineers ? '+ ' + t.assistantEngineers : ''].filter(Boolean).join(' ')
+        ];
+      })
+    });
+  }
+  if (cfg.includeTodos) {
+    sections.push({
+      title: `To-Do Reminders (${ds.todos.length})`,
+      explain: 'Action checklist items and recurring follow-up reminders with target dates, owners, and completion state.',
+      cols: ['Reminder Title', 'Status', 'Repeat', 'Priority', 'Due Date', 'Machine / Owner'],
+      rows: ds.todos.map(td => {
+        const m = td.machineId ? mMap[td.machineId] : null;
+        return [
+          td.title,
+          td.isCompleted ? 'Completed' : 'Open',
+          td.repeatRule,
+          td.priority || 'NORMAL',
+          fmtDate(td.dueAtMillis),
+          [m?.assetCode || '', td.personInCharge || ''].filter(Boolean).join(' · ') || '-'
+        ];
+      })
+    });
+  }
+  if (cfg.includeEngineers) {
+    sections.push({
+      title: `Maintenance Engineers Roster (${ds.engineers.length})`,
+      explain: 'Authorized maintenance personnel, employee badge IDs, technical specialties, and shift schedules.',
+      cols: ['Employee ID', 'Engineer Name', 'Role / Specialty', 'Shift'],
+      rows: ds.engineers.map(e => [e.employeeCode || '-', e.name, e.role || '-', e.shift || '-'])
+    });
+  }
+  if (cfg.includeLogs) {
+    sections.push({
+      title: `Service History & Outcome Reports (${ds.logs.length})`,
+      explain: 'Completed and rejected task executions including recorded findings, durations, engineers, and spare parts consumed.',
+      cols: ['Recorded', 'Outcome', 'Machine', 'Summary & Findings', 'Engineers', 'Spare Parts'],
+      rows: ds.logs.map(l => {
+        const m = mMap[l.machineId];
+        const partsStr = (l.parts || []).map(p => `${p.partCode || p.partName} ×${p.quantity} ${p.unit}`).join(', ') || '-';
+        return [
+          fmtDate(l.completedAtMillis),
+          l.outcome,
+          m ? `${m.assetCode} · ${m.name}` : '-',
+          [l.summaryTitle, l.malfunctionDetails, l.rejectionReason ? 'Rejected: ' + l.rejectionReason : ''].filter(Boolean).join(' — '),
+          [l.personInCharge, l.assistantEngineers ? '+ ' + l.assistantEngineers : ''].filter(Boolean).join(' '),
+          partsStr
+        ];
+      })
+    });
+  }
+
+  const sectionsHtml = sections.map(sec => `
+    <div class="exp-section-box">
+      <div class="exp-section-head">
+        <strong>${esc(sec.title)}</strong>
+        <div class="exp-explain">${esc(sec.explain)}</div>
+      </div>
+      <div class="exp-table-wrap">
+        <table class="exp-table">
+          <thead><tr>${sec.cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead>
+          <tbody>
+            ${sec.rows.length === 0
+              ? `<tr><td colspan="${sec.cols.length}" class="muted">No records match the current export selection.</td></tr>`
+              : sec.rows.slice(0, 60).map(r => `<tr>${r.map(cell => `<td>${esc(cell)}</td>`).join('')}</tr>`).join('')}
+            ${sec.rows.length > 60 ? `<tr><td colspan="${sec.cols.length}" class="muted">Showing first 60 of ${sec.rows.length} rows in preview — full file includes all ${sec.rows.length} rows.</td></tr>` : ''}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `).join('');
+
+  const previewHtml = `
+    <div class="between">
+      <span class="pill pill-primary">File: ${esc(genFile)}</span>
+      <div class="row">
+        <button class="chip ${isPdf ? 'active' : ''}" onclick="appState.exportConfig.format='PDF'; openExportPreviewModal()">PDF Style</button>
+        <button class="chip ${!isPdf ? 'active' : ''}" onclick="appState.exportConfig.format='XLSX'; openExportPreviewModal()">Excel Sheets Style</button>
+      </div>
+    </div>
+    <div class="exp-doc-frame">
+      <div class="exp-doc-header">
+        <span>MachinaLog · Operations &amp; Maintenance Export</span>
+        <span>Generated ${esc(nowStr)}</span>
+      </div>
+      <div class="exp-title-banner">
+        <h2>MachinaLog Structured Operations Report</h2>
+        <div class="exp-explain">
+          Includes formatted header banners, per-section explanations, color-coded tables, and running page footers (${sections.length} section(s)).
+        </div>
+      </div>
+      ${sectionsHtml || `<div style="padding:16px;" class="muted">Select at least one section to preview.</div>`}
+      <div class="exp-doc-footer">
+        <span>MachinaLog Confidential · Offline Maintenance Ledger</span>
+        <span>Page 1 · ${esc(genFile)}</span>
+      </div>
+    </div>`;
+
+  const footerHtml = `
+    <button class="btn" onclick="openExportModal()">Back to Scope</button>
+    <button class="btn" onclick="downloadWithPin('/api/reports/export.xlsx?${qs}', '${esc(buildWebExportFileName(cfg, false))}')">${iconSvg('download')} Download Excel (.xlsx)</button>
+    <button class="btn-primary" onclick="downloadWithPin('/api/reports/export.pdf?${qs}', '${esc(buildWebExportFileName(cfg, true))}')">${iconSvg('download')} Download PDF (.pdf)</button>`;
+
+  openModal('Export Preview (Title, Header, Footer & Styled Tables)', previewHtml, footerHtml, true);
+}
+
+// --- 2-STEP EXCEL COLUMN CONFIRMATION & SMART CONFLICT VERIFICATION ---
+async function openExcelVerificationFlow(arrayBuffer, replaceDefault = false, btnEl = null) {
+  await withBusy('Analyzing Excel columns & verifying duplicates...', async () => {
+    const resp = await apiFetch(`/api/excel/preview?replace=${replaceDefault}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: arrayBuffer
+    });
+    const json = await resp.json();
+    if (!resp.ok || !json.ok) throw new Error(json.message || 'Could not parse Excel workbook');
+    const resolutions = {};
+    (json.conflicts || []).forEach(c => { resolutions[c.conflictKey] = 'KEEP_EXISTING'; });
+    appState.excelPreview = {
+      data: json,
+      step: 1,
+      replaceExisting: Boolean(replaceDefault),
+      resolutions
+    };
+    renderExcelVerificationModal();
+  }, btnEl);
+}
+
+function setAllWebConflictResolutions(decision) {
+  if (!appState.excelPreview) return;
+  (appState.excelPreview.data.conflicts || []).forEach(c => {
+    appState.excelPreview.resolutions[c.conflictKey] = decision;
+  });
+  renderExcelVerificationModal();
+}
+
+function setWebConflictResolution(idx, decision) {
+  if (!appState.excelPreview) return;
+  const c = (appState.excelPreview.data.conflicts || [])[idx];
+  if (!c) return;
+  appState.excelPreview.resolutions[c.conflictKey] = decision;
+  renderExcelVerificationModal();
+}
+
+function renderExcelVerificationModal() {
+  const st = appState.excelPreview;
+  if (!st || !st.data) return;
+  const p = st.data;
+  const step = st.step;
+
+  const stepHeader = `
+    <div class="imp-step-bar">
+      <div class="imp-step ${step === 1 ? 'active' : 'done'}">1. Confirm Columns &amp; Sheet Format</div>
+      <div class="imp-step ${step === 2 ? 'active' : ''}">2. Smart Duplicate &amp; Conflict Verification</div>
+    </div>`;
+
+  let bodyHtml = '';
+  let footerHtml = '';
+
+  if (step === 1) {
+    const sheetsHtml = (p.sheetDetections || []).map(sd => {
+      const mapsHtml = (sd.columnMappings || []).map(m => {
+        const cls = m.matchedHeader ? 'ok' : (m.required ? 'miss' : '');
+        const sym = m.matchedHeader ? '✓' : (m.required ? '!' : '–');
+        const mapLabel = m.matchedHeader ? `${m.fieldLabel} ← ${m.matchedHeader}` : `${m.fieldLabel}${m.required ? ' (Missing)' : ' (Optional)'}`;
+        return `<span class="imp-map-chip ${cls}">${sym} ${esc(mapLabel)}</span>`;
+      }).join('');
+
+      const sampleHtml = (sd.sampleRows && sd.sampleRows.length > 0 && sd.rawHeaders.length > 0)
+        ? `<div class="exp-table-wrap" style="margin-top:8px;">
+             <table class="exp-table">
+               <thead><tr>${sd.rawHeaders.slice(0, 8).map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead>
+               <tbody>${sd.sampleRows.map(row => `<tr>${sd.rawHeaders.slice(0, 8).map((_, idx) => `<td>${esc(row[idx] ?? '')}</td>`).join('')}</tr>`).join('')}</tbody>
+             </table>
+           </div>`
+        : '';
+
+      return `
+        <div class="imp-sheet-card">
+          <div class="between">
+            <div>
+              <strong>Sheet: ${esc(sd.sheetName)}</strong>
+              <span class="pill pill-primary" style="margin-left:6px;">${esc(sd.detectedCategory)}</span>
+            </div>
+            <span class="pill">Header Row ${sd.headerRowNumber} · ${sd.parsedRowCount} row(s)</span>
+          </div>
+          ${mapsHtml ? `<div class="row" style="gap:5px;margin-top:8px;">${mapsHtml}</div>` : `<div class="muted" style="margin-top:4px;">Reference / report sheet — skipped safely during import.</div>`}
+          ${sampleHtml}
+        </div>`;
+    }).join('');
+
+    bodyHtml = `
+      ${stepHeader}
+      <div class="muted">Confirm each sheet's detected category, header row, column mappings, and sample data below before checking for duplicates and field differences.</div>
+      ${p.warnings && p.warnings.length ? `<div class="imp-conflict-banner"><strong>Workbook Notes:</strong> ${p.warnings.map(esc).join(' · ')}</div>` : ''}
+      ${sheetsHtml || `<div class="muted">Detected ${p.totalRecords} total records across sheets.</div>`}`;
+
+    footerHtml = `
+      <button class="btn-primary" onclick="appState.excelPreview.step=2; renderExcelVerificationModal()">Confirm Columns &amp; Verify Data &raquo;</button>`;
+  } else {
+    const cats = [
+      ['Machines', p.machines],
+      ['Warehouse Parts', p.warehouseParts],
+      ['Maintenance Tasks', p.tasks],
+      ['To-Do Reminders', p.todos],
+      ['Engineers', p.engineers],
+      ['Custom Groups', p.groups]
+    ].filter(([, s]) => (s.newCount + s.updatedCount + s.unchangedSkippedCount) > 0);
+
+    const summaryCards = cats.map(([lbl, s]) => `
+      <div style="border:1px solid var(--border);border-radius:8px;padding:7px 10px;background:var(--surface-alt);display:flex;justify-content:space-between;align-items:center;">
+        <strong style="font-size:12.5px;">${esc(lbl)}</strong>
+        <div class="row" style="gap:5px;">
+          <span class="pill pill-ok">+${s.newCount} New</span>
+          ${s.updatedCount > 0 ? `<span class="pill pill-warn">${s.updatedCount} Diff(s)</span>` : ''}
+          <span class="pill">${s.unchangedSkippedCount} Dup Skipped</span>
+        </div>
+      </div>`).join('');
+
+    const conflicts = p.conflicts || [];
+    const minorCount = p.minorConflictsCount || 0;
+    const conflictSection = conflicts.length === 0
+      ? `<div class="eng-modal-banner history-mode">
+           <div><strong>Zero Field Conflicts</strong><div style="font-size:12px;">All ${p.totalSkippedDuplicates} matching duplicate record(s) are identical and will be skipped automatically. Only ${p.totalNew} new record(s) will be imported.</div></div>
+           <span class="pill pill-ok">Ready</span>
+         </div>`
+      : `
+        <div class="imp-conflict-banner">
+          <div class="between">
+            <div>
+              <strong>${minorCount > 0 ? `Confirmation Required: ${minorCount} record(s) with 1–2 small differences (${conflicts.length} total)` : `Confirmation Required: ${conflicts.length} record(s) already exist with differences`}</strong>
+              <div style="font-size:12px;margin-top:2px;">Same key parameters matched existing records, but 1 or more fields differ. Choose whether to keep the existing data or update from Excel.</div>
+            </div>
+            <div class="row" style="gap:6px;">
+              <button class="btn-sm" onclick="setAllWebConflictResolutions('KEEP_EXISTING')">Keep All Existing</button>
+              <button class="btn-sm btn-primary" onclick="setAllWebConflictResolutions('APPLY_INCOMING')">Update All from Excel</button>
+            </div>
+          </div>
+        </div>
+        ${conflicts.map((c, idx) => {
+          const choice = st.resolutions[c.conflictKey] || 'KEEP_EXISTING';
+          return `
+            <div class="imp-conflict-card ${c.isMinorDiff ? 'minor' : ''}">
+              <div class="between">
+                <div>
+                  <span class="pill ${c.isMinorDiff ? 'pill-warn' : 'pill-primary'}">${esc(c.category)}</span>
+                  <strong style="margin-left:5px;">${esc(c.summaryTitle)}</strong>
+                  ${c.isMinorDiff ? `<span class="pill pill-warn" style="margin-left:5px;">${c.differences.length} small diff(s)</span>` : ''}
+                </div>
+                <div class="row" style="gap:5px;">
+                  <button class="chip ${choice === 'KEEP_EXISTING' ? 'active' : ''}" onclick="setWebConflictResolution(${idx}, 'KEEP_EXISTING')">Keep Existing</button>
+                  <button class="chip ${choice === 'APPLY_INCOMING' ? 'active' : ''}" onclick="setWebConflictResolution(${idx}, 'APPLY_INCOMING')">Update from Excel</button>
+                </div>
+              </div>
+              ${(c.differences || []).map(fd => `
+                <div class="imp-diff-row">
+                  <strong>${esc(fd.fieldLabel)}</strong>
+                  <span class="muted" style="text-decoration:line-through;">${esc(fd.existingValue || '-')}</span>
+                  <span style="text-align:center;">→</span>
+                  <span style="font-weight:700;color:var(--primary);">${esc(fd.incomingValue || '-')}</span>
+                </div>`).join('')}
+            </div>`;
+        }).join('')}`;
+
+    bodyHtml = `
+      ${stepHeader}
+      <div class="between" style="border:1px solid var(--border);border-radius:10px;padding:9px 12px;background:var(--surface-alt);">
+        <div>
+          <strong>Smart Verification Results</strong>
+          <div class="muted">${p.totalNew} new · ${p.totalUpdated} existing difference(s) · ${p.totalSkippedDuplicates} exact duplicate(s) skipped</div>
+        </div>
+        <span class="pill pill-primary">${p.totalRecords} parsed</span>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;">${summaryCards}</div>
+      ${p.missingMachineCodesForTasks && p.missingMachineCodesForTasks.length ? `<div class="imp-conflict-banner">Unknown machine codes skipped for tasks: <strong>${p.missingMachineCodesForTasks.map(esc).join(', ')}</strong></div>` : ''}
+      ${conflictSection}`;
+
+    const applyUpdatesCount = conflicts.filter(c => st.resolutions[c.conflictKey] === 'APPLY_INCOMING').length;
+    const totalToCommit = st.replaceExisting ? p.totalRecords : (p.totalNew + applyUpdatesCount);
+    footerHtml = `
+      <button class="btn" onclick="appState.excelPreview.step=1; renderExcelVerificationModal()">&laquo; Back to Columns</button>
+      <button class="btn-primary" onclick="commitVerifiedExcelImport(this)">${st.replaceExisting ? 'Replace All &amp; Import' : `Apply Verified Import (${totalToCommit} change${totalToCommit === 1 ? '' : 's'})`}</button>`;
+  }
+
+  openModal(
+    step === 1 ? 'Import Excel · Step 1: Confirm Columns' : 'Import Excel · Step 2: Smart Verification',
+    bodyHtml,
+    footerHtml,
+    true
+  );
+}
+
+async function commitVerifiedExcelImport(btnEl) {
+  const st = appState.excelPreview;
+  if (!st || !st.data) return;
+  await withBusy('Applying verified Excel import...', async () => {
+    const res = await apiJson('/api/excel/commit', 'POST', {
+      previewToken: st.data.previewToken,
+      replaceExisting: st.replaceExisting,
+      conflictResolutions: st.resolutions
+    });
+    appState.excelPreview = null;
+    closeModal();
+    showToast(res.message);
+    await refreshState(true);
+  }, btnEl);
 }
 
 function openModal(title, bodyHtml, footerHtml, large = false) {

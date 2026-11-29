@@ -2,6 +2,7 @@ package com.example
 
 import com.example.data.Cadence
 import com.example.data.CustomGroupEntity
+import com.example.data.EngineerEntity
 import com.example.data.MachineEntity
 import com.example.data.MaintenanceRepository
 import com.example.data.MaintenanceTaskEntity
@@ -10,13 +11,16 @@ import com.example.data.ServiceEntryType
 import com.example.data.ServiceLogEntity
 import com.example.data.ServiceLogWithParts
 import com.example.data.SparePartUsedEntity
+import com.example.data.SupplierEntity
 import com.example.data.WarehousePartEntity
 import com.example.engine.BackupSyncManager
 import com.example.engine.ExcelImportEngine
 import com.example.engine.ExcelImportPreview
 import com.example.engine.ExportFilterParams
+import com.example.engine.ImportedEngineerRow
 import com.example.engine.ImportedMachineRow
 import com.example.engine.ImportedTaskRow
+import com.example.engine.ImportedTodoRow
 import com.example.engine.ImportedWarehousePartRow
 import com.example.engine.LocalWebServerManager
 import com.example.engine.PortableBackupPackage
@@ -1079,5 +1083,216 @@ class MachinaLogicTest {
         assertEquals("USD", decodedPart?.currency)
         assertEquals(2, decodedPart?.leadTimeDays)
     }
+
+    @Test
+    fun `generateExportFileName builds clean descriptive filenames across scopes and filters`() {
+        val machine = MachineEntity(id = 5L, assetCode = "MCH-101/A", name = "Lathe", locationZone = "Bay A", modelInfo = "CNC-1")
+        val group = CustomGroupEntity(id = 3L, name = "Assembly Line 1")
+        val ds = ReportExportEngine.filterDataset(
+            params = ExportFilterParams.forAllMasterAndReports(),
+            machines = listOf(machine),
+            groups = listOf(group),
+            allTasks = emptyList(),
+            allLogs = emptyList()
+        )
+        val ts = 1_700_000_000_000L
+
+        val allName = ReportExportEngine.generateExportFileName(ExportFilterParams.forAllMasterAndReports(), ds, isPdf = true, timestampMillis = ts)
+        assertTrue(allName.startsWith("MachinaLog_Full_Directory_Report_"))
+        assertTrue(allName.endsWith(".pdf"))
+
+        val mName = ReportExportEngine.generateExportFileName(
+            ExportFilterParams.forMachines().copy(machineId = 5L, customGroupId = 3L),
+            ds,
+            isPdf = false,
+            timestampMillis = ts
+        )
+        assertTrue(mName.startsWith("MachinaLog_Machines_MCH-101_A_Assembly_Line_1_"))
+        assertTrue(mName.endsWith(".xlsx"))
+        assertFalse(mName.contains("/"))
+
+        val engName = ReportExportEngine.generateExportFileName(ExportFilterParams.forEngineers(), ds, isPdf = true, timestampMillis = ts)
+        assertTrue(engName.startsWith("MachinaLog_Engineers_"))
+    }
+
+    @Test
+    fun `styled multi-category Excel export generates formatted sheets that roundtrip through smart parser`() {
+        val group = CustomGroupEntity(id = 1L, name = "Packaging Line")
+        val supplier = SupplierEntity(id = 2L, companyName = "Apex Bearings", supplierCode = "SUP-APX")
+        val machine = MachineEntity(id = 10L, groupId = 1L, assetCode = "PKG-01", name = "Case Sealer", locationZone = "Bay B", modelInfo = "Soco T-10", status = MachineStatus.OPERATIONAL)
+        val part = WarehousePartEntity(id = 20L, partCode = "BRG-6205", partName = "Deep Groove Bearing", partDescription = "25x52x15mm sealed", defaultUnit = "pcs", supplierId = 2L, supplierPartSku = "APX-6205", unitPrice = 24.5, currency = "USD", leadTimeDays = 3)
+        val task = MaintenanceTaskEntity(id = 30L, machineId = 10L, groupId = 1L, title = "Belt Tension Check", description = "Verify belt deflection", cadence = Cadence.WEEKLY, deadlineMillis = 1_780_000_000_000L, estimatedMinutes = 30, personInCharge = "Elena Vance", priority = ReminderPriority.HIGH)
+        val todo = TodoReminderEntity(id = 40L, title = "Order Backup Belt", notes = "Check spare stock", machineId = 10L, personInCharge = "Elena Vance", repeatRule = RepeatRule.MONTHLY, dueAtMillis = 1_780_100_000_000L, priority = ReminderPriority.NORMAL)
+        val eng = EngineerEntity(id = 50L, name = "Elena Vance", employeeCode = "ENG-01", role = "Lead Technician", shift = "Day Shift")
+
+        val params = ExportFilterParams.forAllMasterAndReports()
+        val dataset = ReportExportEngine.filterDataset(
+            params = params,
+            machines = listOf(machine),
+            groups = listOf(group),
+            allTasks = listOf(task),
+            allLogs = emptyList(),
+            allWarehouseParts = listOf(part),
+            suppliers = listOf(supplier),
+            allTodos = listOf(todo),
+            allEngineers = listOf(eng)
+        )
+
+        val baos = ByteArrayOutputStream()
+        ReportExportEngine.writeXlsx(baos, params, dataset)
+        val bytes = baos.toByteArray()
+
+        val zipEntries = mutableMapOf<String, String>()
+        ZipInputStream(ByteArrayInputStream(bytes)).use { zis ->
+            var entry = zis.nextEntry
+            while (entry != null) {
+                if (!entry.isDirectory) {
+                    zipEntries[entry.name] = zis.readBytes().toString(Charsets.UTF_8)
+                }
+                entry = zis.nextEntry
+            }
+        }
+        val stylesXml = zipEntries["xl/styles.xml"].orEmpty()
+        assertTrue(stylesXml.contains("<borders count="))
+        assertTrue(stylesXml.contains("1B4965"))
+        val workbookXml = zipEntries["xl/workbook.xml"].orEmpty()
+        assertTrue(workbookXml.contains("Machines"))
+        assertTrue(workbookXml.contains("Warehouse Parts"))
+        assertTrue(workbookXml.contains("Maintenance Tasks"))
+        assertTrue(workbookXml.contains("To-Do Reminders"))
+        assertTrue(workbookXml.contains("Engineers"))
+        val sheet2Xml = zipEntries["xl/worksheets/sheet2.xml"].orEmpty()
+        assertTrue(sheet2Xml.contains("<mergeCells"))
+        assertTrue(sheet2Xml.contains("<cols>"))
+        assertTrue(sheet2Xml.contains("<autoFilter"))
+
+        // Round-trip re-import styled export workbook (scans past title/explanation rows!)
+        val reimported = ExcelImportEngine.parseXlsx(ByteArrayInputStream(bytes), "Default Eng")
+        assertEquals(1, reimported.machines.size)
+        assertEquals("PKG-01", reimported.machines.first().assetCode)
+        assertEquals(1, reimported.warehouseParts.size)
+        assertEquals("BRG-6205", reimported.warehouseParts.first().partCode)
+        assertEquals(1, reimported.tasks.size)
+        assertEquals("Belt Tension Check", reimported.tasks.first().title)
+        assertEquals(1, reimported.todos.size)
+        assertEquals("Order Backup Belt", reimported.todos.first().title)
+        assertEquals(1, reimported.engineers.size)
+        assertEquals("Elena Vance", reimported.engineers.first().name)
+        assertTrue(reimported.sheetDetections.any { it.headerRowNumber > 1 && it.columnMappings.any { m -> m.matched } })
+    }
+
+    @Test
+    fun `import template parses all 6 sheets and detects column mappings`() {
+        val baos = ByteArrayOutputStream()
+        ExcelImportEngine.writeImportTemplateXlsx(baos)
+
+        val preview = ExcelImportEngine.parseXlsx(ByteArrayInputStream(baos.toByteArray()), "Fallback Eng")
+        assertTrue(preview.groups.isNotEmpty())
+        assertTrue(preview.machines.isNotEmpty())
+        assertTrue(preview.warehouseParts.isNotEmpty())
+        assertTrue(preview.tasks.isNotEmpty())
+        assertTrue(preview.todos.isNotEmpty())
+        assertEquals(2, preview.engineers.size)
+        assertTrue(preview.sheetDetections.size >= 6)
+        assertTrue(preview.sheetDetections.all { det -> det.rawHeaders.isNotEmpty() && det.sampleRows.isNotEmpty() })
+    }
+
+    @Test
+    fun `computeDiffSummary skips exact duplicates and flags 1 to 2 field differences for confirmation`() {
+        val existingMachine = MachineEntity(
+            id = 1L,
+            assetCode = "CNC-01",
+            name = "Vertical Mill",
+            locationZone = "Bay A",
+            modelInfo = "Haas VF-2",
+            status = MachineStatus.OPERATIONAL,
+            notes = ""
+        )
+        val existingTask = MaintenanceTaskEntity(
+            id = 2L,
+            machineId = 1L,
+            title = "Spindle Oil Check",
+            description = "Inspect sight glass",
+            cadence = Cadence.WEEKLY,
+            deadlineMillis = 1_780_000_000_000L,
+            estimatedMinutes = 30,
+            personInCharge = "Elena Vance",
+            priority = ReminderPriority.NORMAL,
+            reminderEnabled = true,
+            reminderLeadHours = 24
+        )
+        val existingEng = EngineerEntity(
+            id = 3L,
+            name = "Elena Vance",
+            employeeCode = "ENG-01",
+            role = "Lead Technician",
+            shift = "Day Shift"
+        )
+
+        val preview = ExcelImportPreview(
+            groups = emptyList(),
+            machines = listOf(
+                // Identical duplicate -> skipped automatically
+                ImportedMachineRow("CNC-01", "Vertical Mill", "Bay A", "Haas VF-2", MachineStatus.OPERATIONAL, "", ""),
+                // Brand new machine -> imported
+                ImportedMachineRow("CNC-02", "Lathe Center", "Bay B", "Mazak QT", MachineStatus.OPERATIONAL, "", "")
+            ),
+            tasks = listOf(
+                // Same machine + title, but Priority + Deadline differ (2 differences -> minor conflict!)
+                ImportedTaskRow(
+                    assetCode = "CNC-01",
+                    title = "Spindle Oil Check",
+                    description = "Inspect sight glass",
+                    cadence = Cadence.WEEKLY,
+                    deadlineMillis = 1_780_000_000_000L,
+                    estimatedMinutes = 30,
+                    personInCharge = "Elena Vance",
+                    priority = ReminderPriority.URGENT,
+                    groupName = "",
+                    reminderEnabled = true,
+                    reminderLeadHours = 24,
+                    hasExplicitDeadline = false
+                )
+            ),
+            todos = listOf(
+                ImportedTodoRow("Check Filter Stock", "", RepeatRule.ONCE, 1_780_500_000_000L, ReminderPriority.NORMAL, "Elena Vance", "CNC-01")
+            ),
+            warehouseParts = listOf(
+                ImportedWarehousePartRow("FLT-01", "Oil Filter", "Spin-on cartridge", "pcs", "Apex", "APX-10", 12.5, "USD", 2)
+            ),
+            warnings = emptyList(),
+            engineers = listOf(
+                // 1 small difference: Shift changed Day Shift -> Night Shift
+                ImportedEngineerRow("Elena Vance", "ENG-01", "Lead Technician", "Night Shift")
+            )
+        )
+
+        val diff = ExcelImportEngine.computeDiffSummary(
+            preview = preview,
+            existingGroups = emptyList(),
+            existingMachines = listOf(existingMachine),
+            existingTasks = listOf(existingTask),
+            existingTodos = emptyList(),
+            existingWarehouseParts = emptyList(),
+            existingEngineers = listOf(existingEng),
+            existingSuppliers = emptyList()
+        )
+
+        assertEquals(1, diff.machines.newCount)
+        assertEquals(1, diff.machines.unchangedSkippedCount)
+        assertEquals(0, diff.machines.updatedCount)
+
+        assertEquals(1, diff.tasks.updatedCount)
+        assertEquals(1, diff.engineers.updatedCount)
+        assertEquals(1, diff.todos.newCount)
+        assertEquals(1, diff.warehouseParts.newCount)
+
+        assertEquals(2, diff.conflicts.size)
+        assertEquals(2, diff.minorConflictsCount)
+        assertTrue(diff.conflicts.all { it.isMinorDiff })
+        assertEquals("Priority", diff.conflicts.first { it.category == "Maintenance Task" }.differences.single().fieldLabel)
+        assertEquals("Shift", diff.conflicts.first { it.category == "Engineer" }.differences.single().fieldLabel)
+    }
 }
+
 

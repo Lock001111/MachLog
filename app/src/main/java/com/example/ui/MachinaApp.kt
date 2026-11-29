@@ -92,6 +92,7 @@ import com.example.data.WarehousePartEntity
 import com.example.engine.ExportFilterParams
 import com.example.engine.Formatters
 import com.example.engine.NotificationChannels
+import com.example.engine.ReportExportEngine
 import com.example.ui.components.DeadlineCalendarDialog
 import com.example.ui.screens.EngineerEditorDialog
 import com.example.ui.screens.EngineersScreen
@@ -105,6 +106,7 @@ import com.example.ui.screens.WarehousePartsScreen
 import com.example.ui.sheets.AppUpdateAvailableDialog
 import com.example.ui.sheets.CompleteTaskDialog
 import com.example.ui.sheets.ExcelImportPreviewDialog
+import com.example.ui.sheets.ExportPreviewDialog
 import com.example.ui.sheets.ExportReportDialog
 import com.example.ui.sheets.ImportBackupPreviewDialog
 import com.example.ui.sheets.MachineEditorDialog
@@ -179,6 +181,7 @@ fun MachinaApp(viewModel: MachinaViewModel = viewModel()) {
     var editingEngineer by remember { mutableStateOf<EngineerEntity?>(null) }
 
     var showExportDialog by remember { mutableStateOf(false) }
+    var showExportPreview by remember { mutableStateOf(false) }
     var exportPreferPdf by remember { mutableStateOf(false) }
     var pendingExportParams by remember { mutableStateOf(ExportFilterParams()) }
 
@@ -289,6 +292,33 @@ fun MachinaApp(viewModel: MachinaViewModel = viewModel()) {
             }
             launchSingleTop = true
             restoreState = true
+        }
+    }
+
+    fun openExportSheet(preferPdf: Boolean, preset: ExportFilterParams) {
+        exportPreferPdf = preferPdf
+        pendingExportParams = preset
+        showExportDialog = true
+    }
+
+    fun launchExcelPicker() {
+        openExcelLauncher.launch(
+            arrayOf(
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                "application/vnd.ms-excel",
+                "*/*"
+            )
+        )
+    }
+
+    fun launchSaveReport(isPdf: Boolean, params: ExportFilterParams) {
+        pendingExportParams = params
+        val dataset = viewModel.buildFilteredDataset(params)
+        val fileName = ReportExportEngine.generateExportFileName(params, dataset, isPdf)
+        if (isPdf) {
+            createPdfLauncher.launch(fileName)
+        } else {
+            createExcelLauncher.launch(fileName)
         }
     }
 
@@ -588,15 +618,8 @@ fun MachinaApp(viewModel: MachinaViewModel = viewModel()) {
                                 onCompleteTask = { task -> completingTask = task },
                                 onRejectTask = { task -> rejectingTask = task },
                                 onManageGroups = { showManageGroups = true },
-                                onImportExcel = {
-                                    openExcelLauncher.launch(
-                                        arrayOf(
-                                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                                            "application/vnd.ms-excel",
-                                            "*/*"
-                                        )
-                                    )
-                                },
+                                onImportExcel = { launchExcelPicker() },
+                                onExportReport = { preset -> openExportSheet(preferPdf = false, preset = preset) },
                                 onUpdateTodoFilter = viewModel::updateTodoFilter,
                                 onSetListPageSize = viewModel::setListPageSize,
                                 onToggleTodoComplete = viewModel::toggleTodoComplete,
@@ -641,12 +664,12 @@ fun MachinaApp(viewModel: MachinaViewModel = viewModel()) {
                                 onCompleteTask = { task -> completingTask = task },
                                 onRejectTask = { task -> rejectingTask = task },
                                 onManageGroups = { showManageGroups = true },
-                                onImportExcel = {
-                                    openExcelLauncher.launch(
-                                        arrayOf(
-                                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                                            "application/vnd.ms-excel",
-                                            "*/*"
+                                onImportExcel = { launchExcelPicker() },
+                                onExportMachines = {
+                                    openExportSheet(
+                                        preferPdf = false,
+                                        preset = ExportFilterParams.forMachines().copy(
+                                            customGroupId = state.machineFilter.groupId
                                         )
                                     )
                                 }
@@ -665,13 +688,11 @@ fun MachinaApp(viewModel: MachinaViewModel = viewModel()) {
                                     showWarehousePartEditor = true
                                 },
                                 onDeletePart = { part -> viewModel.deleteWarehousePart(part.id) },
-                                onImportExcel = {
-                                    openExcelLauncher.launch(
-                                        arrayOf(
-                                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                                            "application/vnd.ms-excel",
-                                            "*/*"
-                                        )
+                                onImportExcel = { launchExcelPicker() },
+                                onExportParts = {
+                                    openExportSheet(
+                                        preferPdf = false,
+                                        preset = ExportFilterParams.forWarehouseParts()
                                     )
                                 },
                                 onOpenSuppliersMenu = { supId ->
@@ -731,6 +752,13 @@ fun MachinaApp(viewModel: MachinaViewModel = viewModel()) {
                                     viewModel.focusEngineerHistory(engName)
                                     tasksSubTab = 2
                                     navigateToTab(ROUTE_TASKS)
+                                },
+                                onImportExcel = { launchExcelPicker() },
+                                onExportEngineers = {
+                                    openExportSheet(
+                                        preferPdf = false,
+                                        preset = ExportFilterParams.forEngineers()
+                                    )
                                 }
                             )
                         }
@@ -741,9 +769,7 @@ fun MachinaApp(viewModel: MachinaViewModel = viewModel()) {
                                 onSetListPageSize = viewModel::setListPageSize,
                                 onUpdateReportFilter = viewModel::updateReportFilter,
                                 onOpenExportSheet = { preferPdf ->
-                                    exportPreferPdf = preferPdf
-                                    pendingExportParams = state.reportFilter
-                                    showExportDialog = true
+                                    openExportSheet(preferPdf = preferPdf, preset = state.reportFilter)
                                 },
                                 onDeleteLog = viewModel::deleteServiceLog
                             )
@@ -771,17 +797,15 @@ fun MachinaApp(viewModel: MachinaViewModel = viewModel()) {
                                 },
                                 onRestoreLocalBackup = viewModel::loadBackupPreviewFromFile,
                                 onShareLocalBackup = viewModel::shareExistingLocalBackup,
-                                onImportExcelFile = {
-                                    openExcelLauncher.launch(
-                                        arrayOf(
-                                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                                            "application/vnd.ms-excel",
-                                            "*/*"
-                                        )
-                                    )
-                                },
+                                onImportExcelFile = { launchExcelPicker() },
                                 onSaveExcelTemplate = {
                                     createExcelTemplateLauncher.launch("MachinaLog_Import_Template.xlsx")
+                                },
+                                onExportAllData = {
+                                    openExportSheet(
+                                        preferPdf = false,
+                                        preset = ExportFilterParams.forAllMasterAndReports()
+                                    )
                                 },
                                 onSetEngineerName = viewModel::setDefaultEngineerName,
                                 onResetSampleData = viewModel::resetSampleData,
@@ -992,25 +1016,47 @@ fun MachinaApp(viewModel: MachinaViewModel = viewModel()) {
     if (showExportDialog) {
         ExportReportDialog(
             state = state,
-            initialParams = state.reportFilter,
+            initialParams = pendingExportParams,
             preferPdf = exportPreferPdf,
             onDismiss = { showExportDialog = false },
             onUpdateParams = { updated ->
                 pendingExportParams = updated
-                viewModel.updateReportFilter { updated }
+                if (currentRoute == ROUTE_REPORTS) {
+                    viewModel.updateReportFilter { updated }
+                }
+            },
+            onPreviewReport = { isPdf, params ->
+                exportPreferPdf = isPdf
+                pendingExportParams = params
+                showExportPreview = true
             },
             onSaveToDevice = { isPdf, params ->
-                pendingExportParams = params
-                val stamp = Formatters.formatFileStamp()
-                if (isPdf) {
-                    createPdfLauncher.launch("MachinaLog_Report_$stamp.pdf")
-                } else {
-                    createExcelLauncher.launch("MachinaLog_Report_$stamp.xlsx")
-                }
+                launchSaveReport(isPdf, params)
             },
             onShareReport = { isPdf, params ->
                 viewModel.shareExportReport(isPdf, params)
                 showExportDialog = false
+            }
+        )
+    }
+
+    if (showExportPreview) {
+        val previewDataset = remember(pendingExportParams, state.machines, state.groups, state.tasks, state.serviceLogs, state.warehouseParts, state.suppliers, state.todos, state.engineers) {
+            viewModel.buildFilteredDataset(pendingExportParams)
+        }
+        ExportPreviewDialog(
+            isPdf = exportPreferPdf,
+            params = pendingExportParams,
+            dataset = previewDataset,
+            onDismiss = { showExportPreview = false },
+            onSaveToDevice = {
+                showExportPreview = false
+                launchSaveReport(exportPreferPdf, pendingExportParams)
+            },
+            onShareReport = {
+                showExportPreview = false
+                showExportDialog = false
+                viewModel.shareExportReport(exportPreferPdf, pendingExportParams)
             }
         )
     }
